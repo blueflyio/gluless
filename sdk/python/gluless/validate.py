@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Union
 
 from pydantic import ValidationError
 
+from gluless import goals
 from gluless.limits import LimitEvaluator, LimitRuleError
 from gluless.models import Contract, SideEffectType, UtilityType
 
@@ -78,6 +79,18 @@ def validate(contract: Contract) -> List[Violation]:
                     f"limit '{limit.id}' ({limit.action_pattern}) names no declared utility",
                 )
             )
+
+    for goal in contract.goals:
+        try:
+            goals.parse(goal.expression)
+        except goals.GoalSyntaxError as e:
+            violations.append(Violation("goal.unparseable", f"goal '{goal.id}': {e}"))
+
+    for req in contract.evidence_requirements:
+        try:
+            goals.parse(req.assertion)
+        except goals.GoalSyntaxError as e:
+            violations.append(Violation("evidence.unparseable", f"evidence requirement '{req.id}': {e}"))
 
     return violations
 

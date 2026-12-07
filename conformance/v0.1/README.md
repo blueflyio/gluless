@@ -26,6 +26,8 @@ Violation codes (stable within v0.1):
 | `schema` | Structural: unknown key, enum value, `ir_version`, duplicate id, dangling `evidence_policy.required` |
 | `limit.unparseable` | Rule is not a recognised form, or its selector is malformed |
 | `limit.selector_unmatched` | Exact id, `Ns.*` prefix or bare word that names no declared utility (effect classes and utility types are categories and may be empty) |
+| `goal.unparseable` | A goal expression outside the goal language |
+| `evidence.unparseable` | An evidence assertion outside the goal language |
 | `utility.unresolved` | Utility not bound to a capability source |
 | `utility.effect_type_mismatch` | A `read`/`stream` utility declaring a mutating effect |
 

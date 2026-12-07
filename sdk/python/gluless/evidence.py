@@ -29,7 +29,8 @@ class EvidenceBuilder:
         source_utility: str,
         run_id: str,
         contract_id: str,
-        observed_at: Optional[str] = None
+        observed_at: Optional[str] = None,
+        contract_ref: Optional[str] = None,
     ) -> Evidence:
         if not observed_at:
             observed_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -39,6 +40,9 @@ class EvidenceBuilder:
             "run": run_id,
             "contract": contract_id
         }
+        if contract_ref:
+            # Content-bound: the digest covers the exact contract (id@sha256) the run executed.
+            provenance["contract_ref"] = contract_ref
 
         # Create canonical dict for digest calculation
         canonical_data = {

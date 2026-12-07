@@ -18,12 +18,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
+from gluless import goals, validate
 from gluless import responses as response_validation
 from gluless.bindings import UtilityResolver
 from gluless.evidence import EvidenceBuilder
 from gluless.importers.openapi import OpenAPIImporter
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitEvaluator
-from gluless.models import Contract, Goal, Utility, UtilityType
+from gluless.models import Contract, Utility, UtilityType
 from gluless.parser import parse_file
 from gluless.runtime import GluLessRuntime
 
@@ -108,19 +109,12 @@ def _services_world_state(body: Any) -> Dict[str, Any]:
     }
 
 
-def _evidence_pass(
-    assertion: str, http_status: int, body: Any, world_state: Dict[str, Any], schema_valid: bool
-) -> bool:
-    lower = assertion.strip().lower()
-    if "response.status == 200" in lower:
-        return http_status == 200
-    if "response.schema valid" in lower:
-        return schema_valid
-    if "services observed" in lower or "items observed" in lower:
-        return isinstance(body, list) and len(body) > 0
-    if "==" in assertion:
-        return GluLessRuntime.evaluate_goal(world_state, Goal(id="_ev", expression=assertion))
-    return http_status == 200 and bool(body)
+def _evidence_pass(assertion: str, world_state: Dict[str, Any], observation: Dict[str, Any]) -> bool:
+    """Evidence assertions are goal-language predicates over the observed state
+    plus the observation's response facts (response.status, response.schema)."""
+    context = dict(world_state)
+    context["response"] = observation
+    return goals.evaluate(assertion, context)
 
 
 def prove(contract_path: Path, openapi_path: Path, base_url: Optional[str], use_mock: bool) -> int:
@@ -132,6 +126,11 @@ def prove(contract_path: Path, openapi_path: Path, base_url: Optional[str], use_
     }
 
     contract = _bind_utilities(parse_file(str(contract_path)), openapi_path)
+    violations = validate.validate(contract)
+    if violations:
+        for v in violations:
+            print(f"PARSE=FAIL {v.code}: {v.message}")
+        return 1
     status["PARSE"] = "PASS"
     print("PARSE=PASS")
 
@@ -188,10 +187,13 @@ def prove(contract_path: Path, openapi_path: Path, base_url: Optional[str], use_
     world_state = _services_world_state(body)
     goals_ok = all(GluLessRuntime.evaluate_goal(world_state, goal) for goal in contract.goals)
     evidence_ok = True
+    required = contract.evidence_policy.required
+    observation = {"status": http_status, "schema": {"valid": response_check.valid}}
     for req in contract.evidence_requirements:
-        passed = _evidence_pass(req.assertion, http_status, body, world_state, response_check.valid)
-        print(f"EVIDENCE {req.id} {'PASS' if passed else 'FAIL'} ({req.assertion})")
-        evidence_ok = evidence_ok and passed
+        passed = _evidence_pass(req.assertion, world_state, observation)
+        gating = required is None or req.id in required
+        print(f"EVIDENCE {req.id} {'PASS' if passed else 'FAIL'}{'' if gating else ' (not required)'} ({req.assertion})")
+        evidence_ok = evidence_ok and (passed or not gating)
         EvidenceBuilder.build(
             kind="state_observation" if passed else "verification_failure",
             claim={"assertion": req.assertion, "passed": passed, "http_status": http_status},

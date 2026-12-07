@@ -28,7 +28,7 @@ from ag_ui.core import (
 )
 from pydantic import BaseModel
 
-from gluless import ir, validate
+from gluless import goals, ir, validate
 from gluless import responses as response_validation
 from gluless.bindings import UtilityResolver
 from gluless.evidence import Evidence, EvidenceBuilder
@@ -49,6 +49,10 @@ class GoalUnsatisfiableError(Exception):
 
 class ResponseValidationError(Exception):
     """A capability answered outside its declared responses. Fail closed."""
+
+
+class EvidencePolicyError(Exception):
+    """Goals hold, but the contract's evidence policy is not met. Not done."""
 
 
 class ApprovalBindingError(Exception):
@@ -105,26 +109,26 @@ class GluLessRuntime:
     # ------------------------------------------------------------------- goals
     @staticmethod
     def evaluate_goal(state: Dict[str, Any], goal: Goal) -> bool:
-        """Evaluate `a.b.c == value` or `a.b.c != value` against observed state.
-        Anything else is unsupported and evaluates to False (never to True)."""
-        expr = goal.expression
-        for op in ("!=", "=="):
-            if op in expr:
-                key, _, val = expr.partition(op)
-                val = val.strip().strip("'\"")
-                curr: Any = state
-                for part in key.strip().split("."):
-                    if isinstance(curr, dict) and part in curr:
-                        curr = curr[part]
-                    else:
-                        return False
-                low = val.lower()
-                if low in ("true", "false"):
-                    equal = bool(curr) if low == "true" else not bool(curr)
-                else:
-                    equal = str(curr) == val
-                return equal if op == "==" else not equal
-        return False
+        """Evaluate a Goal in the goal language (gluless.goals) against observed
+        state. An expression outside the language is never True."""
+        try:
+            return goals.evaluate(goal.expression, state)
+        except goals.GoalSyntaxError:
+            return False
+
+    def _check_evidence(self, state: Dict[str, Any], observation: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Evaluate the evidence policy's required assertions against the
+        re-observed state plus the observation's own response facts."""
+        context = dict(state)
+        context["response"] = observation
+        policy = self.contract.evidence_policy
+        required = set(policy.required) if policy.required is not None else None
+        checks = []
+        for req in self.contract.evidence_requirements:
+            if required is not None and req.id not in required:
+                continue
+            checks.append({"id": req.id, "assertion": req.assertion, "passed": goals.evaluate(req.assertion, context)})
+        return checks
 
     # --------------------------------------------------------------- execution
     def _invoke(
@@ -344,6 +348,8 @@ class GluLessRuntime:
 
         reads = [u for u in self.contract.utilities if u.type == UtilityType.READ]
         mutations = [u for u in self.contract.utilities if u.type == UtilityType.MUTATION]
+        observed_since_mutation = False
+        last_observation: Optional[Dict[str, Any]] = None
 
         def run_utility(utility, kind, step):
             if executors is not None:
@@ -425,18 +431,48 @@ class GluLessRuntime:
                             source_utility=reads[0].id,
                             run_id=self.run_id,
                             contract_id=self.contract.id,
+                            contract_ref=self.contract_ref,
                         )
                     )
+                    observed_since_mutation = True
+                    last_observation = {
+                        "status": res.get("status_code"),
+                        "schema": {"valid": self.invocations[-1].get("response_valid", False)},
+                        "utility": reads[0].id,
+                        "evidence": self.evidence_list[-1].digest,
+                    }
                     self._step("observation.execute", False)
 
                 # Evaluate
                 self._step("goal.evaluate", True)
                 self._emit(StateSnapshotEvent(type=EventType.STATE_SNAPSHOT, snapshot=self.world_state))
-                satisfied = all(self.evaluate_goal(self.world_state, g) for g in self.contract.goals)
+                goals_true = all(self.evaluate_goal(self.world_state, g) for g in self.contract.goals)
                 self._step("goal.evaluate", False)
-                if satisfied:
+                if goals_true:
+                    # Evidence-Backed Completion: judged only on state re-observed
+                    # after the last mutation, and only if the evidence policy holds.
+                    if not observed_since_mutation or last_observation is None:
+                        raise GoalUnsatisfiableError(
+                            "Goals hold only on state that was not re-observed after the last mutation"
+                        )
+                    self._step("evidence.evaluate", True)
+                    checks = self._check_evidence(self.world_state, last_observation)
+                    self.evidence_list.append(
+                        EvidenceBuilder.build(
+                            kind="evidence_check",
+                            claim={"observation": last_observation["evidence"], "requirements": checks},
+                            source_utility=last_observation["utility"],
+                            run_id=self.run_id,
+                            contract_id=self.contract.id,
+                            contract_ref=self.contract_ref,
+                        )
+                    )
+                    self._step("evidence.evaluate", False)
+                    unmet = [c["id"] for c in checks if not c["passed"]]
+                    if unmet:
+                        raise EvidencePolicyError(f"Goals hold but the evidence policy is unmet: {unmet}")
                     persist("satisfied")
-                    return self._finish(self._result("satisfied", "All contract goals met"))
+                    return self._finish(self._result("satisfied", "All contract goals met with required evidence"))
                 if step == max_steps:
                     break
 
@@ -460,6 +496,7 @@ class GluLessRuntime:
                 res = run_utility(proposed, "mutation", step)
                 if executors is not None and isinstance(res.get("body"), dict):
                     self.world_state.update(res["body"])
+                observed_since_mutation = False
                 self.evidence_list.append(
                     EvidenceBuilder.build(
                         kind="mutation_action",
@@ -467,6 +504,7 @@ class GluLessRuntime:
                         source_utility=proposed.id,
                         run_id=self.run_id,
                         contract_id=self.contract.id,
+                        contract_ref=self.contract_ref,
                     )
                 )
 

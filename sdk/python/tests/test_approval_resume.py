@@ -149,9 +149,9 @@ def test_file_store_survives_a_new_process(case, contract, tmp_path):
         fresh_store = FileRunStore(str(tmp_path))  # nothing shared but the directory
         res = GluLessRuntime(contract, run_id="run-7").resume(_approval(pending), fresh_store, server_url=server.url)
     assert res.status == "satisfied"
-    # observed before stopping, re-observed on resume, acted, observed again
+    # observed before stopping, re-observed on resume, acted, observed again, judged
     assert [e.kind for e in res.evidence] == [
-        "state_observation", "state_observation", "mutation_action", "state_observation"
+        "state_observation", "state_observation", "mutation_action", "state_observation", "evidence_check"
     ]
 
 

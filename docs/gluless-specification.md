@@ -66,6 +66,36 @@ x-gluless-exclude: true       # omit from registry
 
 Importer: `sdk/python/gluless/importers/openapi.py`. Binding/execution: HTTP only in MVP. MCP / A2A: not shipped — see [connections-and-plugins.md](connections-and-plugins.md).
 
+## Goal language
+
+Goals and evidence assertions share one deterministic language
+(`gluless.goals`), parsed in `contract.validate` before any I/O:
+
+```text
+conj   pred (("and" | newline) pred)*
+pred   path OP literal          OP: == != < <= > >=
+     | exists path              path resolves (value may be null)
+     | path observed            evidence spelling of exists
+     | path valid               <path>.valid is exactly true (response.schema valid)
+     | all path: pred           path is a NON-EMPTY list; pred holds for each element
+literal  number | "string" | 'string' | true | false | null | bareword
+```
+
+No coercion: numbers equal only numbers, booleans only booleans, strings only
+strings; ordering compares numbers only; a path that does not resolve makes its
+predicate false (including `!=`); `all` over an empty list is false.
+
+## Evidence-Backed Completion
+
+A run is `satisfied` only when, on one observation made after the last
+mutation, every Goal holds and every EvidenceRequirement the policy requires
+holds. Evidence assertions are evaluated over the observed state plus
+`response` (`status`, `schema.valid`) of that observation. If Goals hold but
+the state was not re-observed, or required evidence fails, the run is `failed`,
+not done. Each completion writes an `evidence_check` record naming the
+observation it judged; every evidence record carries `provenance.contract_ref`
+(`<id>@sha256:<hex>`) inside its digest.
+
 ## Evidence & Result
 
 Evidence clauses in the Goal (e.g. `response.status == 200`, `services observed`) are evaluated after execution.
