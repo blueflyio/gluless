@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
+from gluless import responses as response_validation
 from gluless.bindings import UtilityResolver
 from gluless.evidence import EvidenceBuilder
 from gluless.importers.openapi import OpenAPIImporter
@@ -107,12 +108,14 @@ def _services_world_state(body: Any) -> Dict[str, Any]:
     }
 
 
-def _evidence_pass(assertion: str, http_status: int, body: Any, world_state: Dict[str, Any]) -> bool:
+def _evidence_pass(
+    assertion: str, http_status: int, body: Any, world_state: Dict[str, Any], schema_valid: bool
+) -> bool:
     lower = assertion.strip().lower()
     if "response.status == 200" in lower:
         return http_status == 200
     if "response.schema valid" in lower:
-        return isinstance(body, list) and len(body) > 0 and all(isinstance(i, dict) for i in body)
+        return schema_valid
     if "services observed" in lower or "items observed" in lower:
         return isinstance(body, list) and len(body) > 0
     if "==" in assertion:
@@ -176,12 +179,17 @@ def prove(contract_path: Path, openapi_path: Path, base_url: Optional[str], use_
         return 1
     status["HTTP_EXECUTION"] = "PASS"
     print(f"HTTP_EXECUTION=PASS method={binding.method} path={binding.path} status={http_status}")
+    response_check = response_validation.check(binding.responses, http_status, body)
+    print(
+        f"RESPONSE_VALIDATION={'PASS' if response_check.valid else 'FAIL'} matched={response_check.matched}"
+        + (f" errors={'; '.join(response_check.errors)}" if response_check.errors else "")
+    )
 
     world_state = _services_world_state(body)
     goals_ok = all(GluLessRuntime.evaluate_goal(world_state, goal) for goal in contract.goals)
     evidence_ok = True
     for req in contract.evidence_requirements:
-        passed = _evidence_pass(req.assertion, http_status, body, world_state)
+        passed = _evidence_pass(req.assertion, http_status, body, world_state, response_check.valid)
         print(f"EVIDENCE {req.id} {'PASS' if passed else 'FAIL'} ({req.assertion})")
         evidence_ok = evidence_ok and passed
         EvidenceBuilder.build(

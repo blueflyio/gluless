@@ -28,6 +28,7 @@ from ag_ui.core import (
 )
 from pydantic import BaseModel
 
+from gluless import responses as response_validation
 from gluless import validate
 from gluless.bindings import UtilityResolver
 from gluless.evidence import Evidence, EvidenceBuilder
@@ -43,6 +44,10 @@ class LimitViolationError(Exception):
 
 class GoalUnsatisfiableError(Exception):
     pass
+
+
+class ResponseValidationError(Exception):
+    """A capability answered outside its declared responses. Fail closed."""
 
 
 def _jsonable(obj: Any) -> Any:
@@ -114,7 +119,18 @@ class GluLessRuntime:
         return False
 
     # --------------------------------------------------------------- execution
-    def _invoke(self, utility, kind: str, step: int, execute: Callable[[], Dict[str, Any]], method: str, path: str):
+    def _invoke(
+        self,
+        utility,
+        kind: str,
+        step: int,
+        execute: Callable[[], Dict[str, Any]],
+        method: str,
+        path: str,
+        responses: Optional[Dict[str, Any]] = None,
+    ):
+        """Run one invocation. `responses` is the declared transport.responses to
+        enforce; None only for the in-process test executors, which have no wire."""
         tool_call_id = f"call_{utility.id}_{kind}_{step}"
         self._emit(ToolCallStartEvent(type=EventType.TOOL_CALL_START, tool_call_id=tool_call_id, tool_call_name=utility.id))
         start = time.perf_counter()
@@ -124,11 +140,18 @@ class GluLessRuntime:
             self.experience_index.record_invocation(utility.id, False, time.perf_counter() - start, str(e))
             raise
         latency = time.perf_counter() - start
-        ok = "error" not in res and (res.get("status_code") or 0) < 400
+        check = None
+        if responses is not None and "error" not in res:
+            check = response_validation.check(responses, int(res.get("status_code") or 0), res.get("body"))
+        ok = "error" not in res and (res.get("status_code") or 0) < 400 and (check is None or check.valid)
         self.experience_index.record_invocation(utility.id, ok, latency, res.get("error"))
-        self.invocations.append(
-            {"utility": utility.id, "method": method, "path": path, "status_code": res.get("status_code"), "type": kind}
-        )
+        record = {"utility": utility.id, "method": method, "path": path, "status_code": res.get("status_code"), "type": kind}
+        if check is not None:
+            record["response_valid"] = check.valid
+            record["response_matched"] = check.matched
+            if check.errors:
+                record["response_errors"] = check.errors
+        self.invocations.append(record)
         self._emit(ToolCallEndEvent(type=EventType.TOOL_CALL_END, tool_call_id=tool_call_id))
         self._emit(
             ToolCallResultEvent(
@@ -140,6 +163,10 @@ class GluLessRuntime:
         )
         if "error" in res:
             raise RuntimeError(f"{kind} failed for {utility.id}: {res['error']}")
+        if check is not None and not check.valid:
+            raise ResponseValidationError(
+                f"{kind} response from {utility.id} violates its declared responses: {'; '.join(check.errors)}"
+            )
         return res
 
     def _result(self, status: str, details: str, failure: Optional[str] = None) -> Result:
@@ -204,7 +231,13 @@ class GluLessRuntime:
                 return self._invoke(utility, kind, step, ex, utility.transport.method, utility.transport.path)
             binding = resolver.resolve(utility)
             return self._invoke(
-                utility, kind, step, lambda: binding.execute(inputs_map.get(utility.id, {})), binding.method, binding.path
+                utility,
+                kind,
+                step,
+                lambda: binding.execute(inputs_map.get(utility.id, {})),
+                binding.method,
+                binding.path,
+                responses=binding.responses,
             )
 
         try:

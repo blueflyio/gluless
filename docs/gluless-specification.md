@@ -59,7 +59,18 @@ Importer: `sdk/python/gluless/importers/openapi.py`. Binding/execution: HTTP onl
 
 ## Evidence & Result
 
-Evidence clauses in the Goal (e.g. `response.status == 200`, `services observed`) are evaluated after execution. `response.schema valid` is currently a **coarse heuristic**, not full JSON Schema validation.
+Evidence clauses in the Goal (e.g. `response.status == 200`, `services observed`) are evaluated after execution.
+
+### Response validation
+
+Every HTTP invocation is checked against the Utility's `transport.responses`
+(`gluless.responses`): the status selects a schema (exact code, then range
+such as `2XX`, then `default`) and the body is validated with JSON Schema
+2020-12 (OpenAPI 3.0 `nullable` is honoured). An undeclared status, a body that
+does not validate, no declared responses, or an unresolvable `$ref` all fail
+the invocation closed: the body never reaches world state and the run ends
+`failed`. The invocation record carries `response_valid`, `response_matched`
+and any `response_errors`. `response.schema valid` is this check.
 
 `Result.status`: `satisfied | blocked | waiting_for_approval | failed`.
 
