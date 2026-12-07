@@ -2,7 +2,7 @@
 
 Product thesis (one place): [README.md](../README.md). This file is the phased plan only.
 
-## Done
+## Done before the Dec 7 plan
 
 | Phase | Slice | Acceptance (observable) |
 |-------|--------|-------------------------|
@@ -13,20 +13,46 @@ Product thesis (one place): [README.md](../README.md). This file is the phased p
 
 README curation (ship-accurate entry) is also done.
 
-## Next
+## Phases and gates (plan: "The Agent-Native Language", Dec 7 2026)
 
-| Phase | Slice | Acceptance | Status |
-|-------|--------|------------|--------|
-| **3** | GitLab Goal | A `.glu` Goal against GitLab-shaped Utilities (e.g. merge-request or project read), Limits-enforced, `gluless prove` → `PROVEN=YES` against mock or live OpenAPI projection | **BLOCKED** |
+| Phase | Gate | Acceptance | Status |
+|-------|------|------------|--------|
+| **0** | G0 | IR v0.1 frozen as the public contract, evidence policy type, conformance suite v0.1 (SACT/DACT) green, `v0.1.0` tagged | Done on `release/v0.1.x` (#15, #17). Final `v0.1.0` is cut by the Stamp release button on `main` |
+| **1** | G1 | Response validation, evidence policy evaluation, approval resume bound to the contract digest, budgets as Limits, goal language; vertical slice green against the pinned Gas City Supervisor API subset with an approval round-trip | Done on `release/v0.1.x` (#15, #16, #18) |
+| 2 | G2 | Production run in Factory via `pack/formulas/gluless-prove` | Not started |
+| 3 | G3 | OpenAPI, MCP and A2A Utilities under one Limit set | Not started |
+| 4 | G4 | A second runtime passes conformance v0.1 | Not started |
 
-**Blocker (Phase 3):** no GitLab OpenAPI utility projection in-repo (no annotated OpenAPI / importer surface for GitLab operations). Do not paper over with shell/`glab` glue — that violates the product thesis. Unblock when an OpenAPI (or later MCP) Utility surface for the chosen GitLab operations exists and is imported like Monitoring.
+Rules that hold across phases: the planner stays trivial; no new transport,
+policy engine, scheduler or secrets system; reuse upstream before writing new.
+Kill criterion: if MCP or A2A ship the same semantics before G3, move upstream.
 
-## Later (not scheduled until Phase 3 unblocks or explicitly prioritized)
+Release flow: see [RELEASING.md](RELEASING.md).
 
-- MCP and A2A Utility adapters
-- Approval **resume** after `waiting_for_approval`
-- Real response JSON Schema validation (today `response.schema valid` is a coarse heuristic)
-- Planner beyond “first READ / first MUTATION”
+## Beads to file under blu-chf
+
+Not filed yet: this work ran where `bd` is not available, so the server agents
+file these. Owner is refinery, with foundry on the importers.
+
+| Bead | Owner | Gate | Delivered by |
+|------|-------|------|--------------|
+| Freeze IR v0.1.0 as the public contract | refinery | G0 | #15 |
+| Evidence policy type in the IR | refinery | G0 | #15 |
+| Conformance suite v0.1 (SACT and DACT) | refinery | G0 | #15 |
+| Release flow and v0.1.0 tag | refinery | G0 | #17, then Stamp release |
+| Response validation against transport.responses | refinery | G1 | #15 |
+| Approval resume bound to the contract digest, persisted run state | refinery | G1 | #15 |
+| Goal language and evidence policy evaluation | refinery | G1 | #15 |
+| Budgets as Limits (calls, wall time, spend) | refinery | G1 | #16 |
+| `x-gluless-cost` in the OpenAPI importer | foundry | G1 | #16 |
+| G1 vertical slice against the Gas City Supervisor API | refinery | G1 | #18 |
+| MCP Utility importer | foundry | G3 | not started |
+| A2A Utility importer | foundry | G3 | not started |
+
+## Later
+
+- GitLab Goal: blocked until a GitLab OpenAPI (or MCP) Utility surface exists in-repo; no shell or `glab` glue.
+- Planner beyond "first READ / first MUTATION" stays out until a gate needs it.
 
 ## Out of scope
 
