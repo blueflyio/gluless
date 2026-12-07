@@ -39,16 +39,18 @@ GRAMMAR = r"""
 
     limits_block: "limits" "{" _NL* (limit_stmt _NL+)+ "}"
 
-    limit_stmt: deny_stmt | allow_stmt | require_stmt
+    limit_stmt: deny_stmt | allow_stmt | require_stmt | budget_stmt
     deny_stmt: "deny" selector
     allow_stmt: "allow" selector
     require_stmt: "require" "approval" "for" selector
+    budget_stmt: "budget" NAME INT
 
     selector: STAR | prefix_star | dotted_ref
     prefix_star: dotted_ref "." STAR
     dotted_ref: NAME ("." NAME)*
 
     STAR: "*"
+    INT: /[0-9]+/
     NAME: /[A-Za-z_][A-Za-z0-9_]*/
     REST_LINE: /[^\n{}:]+/
     _NL: /\r?\n/
@@ -119,6 +121,10 @@ class _GluTransformer(Transformer):
 
     def require_stmt(self, parts: List[str]) -> str:
         return f"require approval for {parts[0]}"
+
+    def budget_stmt(self, parts: List[Any]) -> str:
+        # Dimension is checked by validate (limit.unparseable), not the grammar.
+        return f"budget {_text(parts[0])} {_text(parts[1])}"
 
     def limit_stmt(self, parts: List[str]) -> str:
         return parts[0]

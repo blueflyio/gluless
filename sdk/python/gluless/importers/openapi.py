@@ -25,6 +25,10 @@ Side effects (declared): GET -> READ, PUT/PATCH -> UPDATE, DELETE -> DELETE,
 POST create -> CREATE, POST RPC action -> UNKNOWN. UNKNOWN is deliberate: an
 action like `kill` must not inherit the authority of `create`.
 `x-gluless-side-effects` overrides.
+
+`x-gluless-cost` (non-negative integer) declares what one invocation spends
+against a `budget spend <n>` Limit. Absent means undeclared, which a spend
+budget refuses.
 """
 import hashlib
 import re
@@ -279,6 +283,10 @@ class OpenAPIImporter:
                             f"{location}: invalid x-gluless-side-effects '{op['x-gluless-side-effects']}'"
                         ) from e
 
+                cost = op.get("x-gluless-cost")
+                if cost is not None and (isinstance(cost, bool) or not isinstance(cost, int) or cost < 0):
+                    raise UtilityImportError(f"{location}: x-gluless-cost must be a non-negative integer")
+
                 responses: Dict[str, Optional[Dict[str, Any]]] = {}
                 for status, resp in (op.get("responses") or {}).items():
                     responses[str(status)] = _json_schema(resp) if isinstance(resp, dict) else None
@@ -306,6 +314,7 @@ class OpenAPIImporter:
                         description=op.get("summary") or op.get("description") or "",
                         type=utility_type,
                         side_effects=side_effects,
+                        cost=cost,
                         transport=transport,
                         auth=security,
                         version=doc_version,

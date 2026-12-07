@@ -24,6 +24,8 @@ class Result:
     pending_approval: Optional[Dict[str, Any]] = None
     #: Approvals applied to this run, each with its own digest.
     approvals: List[Dict[str, Any]] = field(default_factory=list)
+    #: Declared budgets and what the run used: {dimension: {limit, used}}.
+    budget: Dict[str, Dict[str, int]] = field(default_factory=dict)
 
     def __getitem__(self, item: str) -> Any:
         if item == "status" and self.status == "satisfied":
@@ -53,6 +55,7 @@ class ResultBuilder:
         contract_ref: Optional[str] = None,
         pending_approval: Optional[Dict[str, Any]] = None,
         approvals: Optional[List[Dict[str, Any]]] = None,
+        budget: Optional[Dict[str, Dict[str, int]]] = None,
     ) -> Result:
         # Convert LimitDecision objects to dictionaries
         limit_dicts = []
@@ -78,4 +81,5 @@ class ResultBuilder:
             contract_ref=contract_ref,
             pending_approval=pending_approval,
             approvals=list(approvals or []),
+            budget=dict(budget or {}),
         )

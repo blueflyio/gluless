@@ -31,6 +31,7 @@ from pydantic import BaseModel
 from gluless import goals, ir, validate
 from gluless import responses as response_validation
 from gluless.bindings import UtilityResolver
+from gluless.budgets import BudgetAccount, BudgetExceededError
 from gluless.evidence import Evidence, EvidenceBuilder
 from gluless.experience import ExperienceIndex
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitDecision, LimitEvaluator
@@ -80,6 +81,7 @@ class GluLessRuntime:
         thread_id: str = "default-thread",
         run_id: str = "default-run",
         experience_index: Optional[ExperienceIndex] = None,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self.contract = contract
         self.on_event = on_event
@@ -92,6 +94,8 @@ class GluLessRuntime:
         self.evidence_list: List[Evidence] = []
         self.approvals: List[Dict[str, Any]] = []
         self.contract_ref = ir.contract_id_ref(contract)
+        self.clock = clock
+        self.budget: Optional[BudgetAccount] = None
 
     # ------------------------------------------------------------------ events
     def _emit(self, event: BaseEvent) -> None:
@@ -201,6 +205,7 @@ class GluLessRuntime:
             contract_ref=self.contract_ref,
             pending_approval=pending,
             approvals=self.approvals,
+            budget=self.budget.report() if self.budget is not None else {},
         )
 
     def _finish(self, result: Result) -> Result:
@@ -222,6 +227,7 @@ class GluLessRuntime:
             "limit_decisions": [dataclasses.asdict(d) for d in self.limit_decisions],
             "evidence": [dataclasses.asdict(e) for e in self.evidence_list],
             "approvals": self.approvals,
+            "budget": self.budget.to_state() if self.budget is not None else {},
         }
 
     def _restore(self, state: Dict[str, Any]) -> None:
@@ -230,6 +236,8 @@ class GluLessRuntime:
         self.limit_decisions = [LimitDecision(**d) for d in state["limit_decisions"]]
         self.evidence_list = [Evidence(**e) for e in state["evidence"]]
         self.approvals = list(state["approvals"])
+        self.budget = BudgetAccount.for_contract(self.contract, self.clock)
+        self.budget.restore(state.get("budget") or {})
 
     def _action_digest(self, kind: str, step: int, utility: Utility, inputs: Dict[str, Any]) -> str:
         """Digest of one exact proposed action: contract, run, step, utility and inputs."""
@@ -263,6 +271,7 @@ class GluLessRuntime:
                     waiting_for_approval.
         """
         self.world_state = dict(initial_state)
+        self.budget = None  # a fresh run starts a fresh account
         return self._run(0, None, server_url, utility_inputs, response_transformer, max_steps, headers, run_store)
 
     def resume(
@@ -332,6 +341,8 @@ class GluLessRuntime:
         step = start_step
 
         def persist(status: str, pending: Optional[Dict[str, Any]] = None) -> None:
+            if self.budget is not None:
+                self.budget.pause()  # fold active time in; approval waits are not charged
             if run_store is not None:
                 run_store.save(self.run_id, self._snapshot(status, step, pending))
 
@@ -352,6 +363,9 @@ class GluLessRuntime:
         last_observation: Optional[Dict[str, Any]] = None
 
         def run_utility(utility, kind, step):
+            # Budget As Type: checked before the call, charged when attempted.
+            self.budget.check(utility)
+            self.budget.charge(utility)
             if executors is not None:
                 def ex():
                     fn = executors.get(utility.id)
@@ -359,6 +373,9 @@ class GluLessRuntime:
                     return {"status_code": 200, "body": body}
                 return self._invoke(utility, kind, step, ex, utility.transport.method, utility.transport.path)
             binding = resolver.resolve(utility)
+            remaining = self.budget.remaining_seconds()
+            if remaining is not None:
+                binding.timeout = max(0.001, min(binding.timeout, remaining))
             return self._invoke(
                 utility,
                 kind,
@@ -407,6 +424,9 @@ class GluLessRuntime:
         try:
             self._step("contract.validate", True)
             validate.check(self.contract)  # SACT: fail before any I/O
+            if self.budget is None:
+                self.budget = BudgetAccount.for_contract(self.contract, self.clock)
+            self.budget.start()
             self._step("contract.validate", False)
 
             for step in range(start_step, max_steps + 1):
@@ -510,10 +530,10 @@ class GluLessRuntime:
 
             raise GoalUnsatisfiableError("Max steps reached without goal satisfaction.")
 
-        except LimitViolationError as e:
+        except (LimitViolationError, BudgetExceededError) as e:
             self._emit(RunErrorEvent(type=EventType.RUN_ERROR, message=str(e), code=e.__class__.__name__))
             persist("blocked")
-            if executors is not None:
+            if executors is not None and isinstance(e, LimitViolationError):
                 raise
             return self._finish(self._result("blocked", str(e), failure=str(e)))
         except Exception as e:  # noqa: BLE001 - every failure becomes a typed Result

@@ -80,6 +80,12 @@ def validate(contract: Contract) -> List[Violation]:
                 )
             )
 
+    try:
+        LimitEvaluator.budgets(contract)
+    except LimitRuleError as e:
+        if "more than once" in str(e):
+            violations.append(Violation("budget.conflict", str(e)))
+
     for goal in contract.goals:
         try:
             goals.parse(goal.expression)
