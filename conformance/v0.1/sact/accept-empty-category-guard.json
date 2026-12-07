@@ -1,0 +1,68 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny financial",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "deny privilege_change",
+        "id": "l1"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      }
+    ]
+  },
+  "description": "An effect-class selector may name an empty category (a guard rail).",
+  "expect": "accept",
+  "name": "accept-empty-category-guard"
+}

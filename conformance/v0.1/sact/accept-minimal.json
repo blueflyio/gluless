@@ -1,0 +1,93 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny *",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "allow Svc.service.read",
+        "id": "l1"
+      },
+      {
+        "action_pattern": "allow Svc.service.restart",
+        "id": "l2"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "",
+        "id": "Svc.service.restart",
+        "name": "service.restart",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "POST",
+          "path": "/service/restart",
+          "responses": {
+            "200": {
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "mutation"
+      }
+    ]
+  },
+  "description": "A bound read and mutation under explicit allow rules is expressible.",
+  "expect": "accept",
+  "name": "accept-minimal"
+}

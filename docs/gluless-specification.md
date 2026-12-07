@@ -42,7 +42,16 @@ Rules:
 - Last matching rule wins
 - Side effect `unknown` does not inherit `create` authority; deny unless named
 
-`waiting_for_approval` is emitted; **resume is not implemented**.
+`waiting_for_approval` stops the run before the invocation and reports a
+`pending_approval`: the contract ref (`<id>@sha256:<hex>`) and the digest of
+the exact action (contract, run, step, kind, utility, inputs). Run state is
+persisted through a `RunStore` (`FileRunStore` writes `$GLULESS_HOME/runs`).
+`GluLessRuntime.resume(approval, store, ...)` continues only when the Approval
+names that exact contract and action and the runtime holds the same contract;
+otherwise it raises `ApprovalBindingError` before any I/O and the run stays
+waiting. An approval is single-use (consumed and persisted before the action is
+sent), the run re-observes before acting, changed inputs need a new approval,
+and a denied approval ends the run `blocked`.
 
 ## Utilities
 
@@ -57,9 +66,50 @@ x-gluless-exclude: true       # omit from registry
 
 Importer: `sdk/python/gluless/importers/openapi.py`. Binding/execution: HTTP only in MVP. MCP / A2A: not shipped — see [connections-and-plugins.md](connections-and-plugins.md).
 
+## Goal language
+
+Goals and evidence assertions share one deterministic language
+(`gluless.goals`), parsed in `contract.validate` before any I/O:
+
+```text
+conj   pred (("and" | newline) pred)*
+pred   path OP literal          OP: == != < <= > >=
+     | exists path              path resolves (value may be null)
+     | path observed            evidence spelling of exists
+     | path valid               <path>.valid is exactly true (response.schema valid)
+     | all path: pred           path is a NON-EMPTY list; pred holds for each element
+literal  number | "string" | 'string' | true | false | null | bareword
+```
+
+No coercion: numbers equal only numbers, booleans only booleans, strings only
+strings; ordering compares numbers only; a path that does not resolve makes its
+predicate false (including `!=`); `all` over an empty list is false.
+
+## Evidence-Backed Completion
+
+A run is `satisfied` only when, on one observation made after the last
+mutation, every Goal holds and every EvidenceRequirement the policy requires
+holds. Evidence assertions are evaluated over the observed state plus
+`response` (`status`, `schema.valid`) of that observation. If Goals hold but
+the state was not re-observed, or required evidence fails, the run is `failed`,
+not done. Each completion writes an `evidence_check` record naming the
+observation it judged; every evidence record carries `provenance.contract_ref`
+(`<id>@sha256:<hex>`) inside its digest.
+
 ## Evidence & Result
 
-Evidence clauses in the Goal (e.g. `response.status == 200`, `services observed`) are evaluated after execution. `response.schema valid` is currently a **coarse heuristic**, not full JSON Schema validation.
+Evidence clauses in the Goal (e.g. `response.status == 200`, `services observed`) are evaluated after execution.
+
+### Response validation
+
+Every HTTP invocation is checked against the Utility's `transport.responses`
+(`gluless.responses`): the status selects a schema (exact code, then range
+such as `2XX`, then `default`) and the body is validated with JSON Schema
+2020-12 (OpenAPI 3.0 `nullable` is honoured). An undeclared status, a body that
+does not validate, no declared responses, or an unresolvable `$ref` all fail
+the invocation closed: the body never reaches world state and the run ends
+`failed`. The invocation record carries `response_valid`, `response_matched`
+and any `response_errors`. `response.schema valid` is this check.
 
 `Result.status`: `satisfied | blocked | waiting_for_approval | failed`.
 
@@ -84,15 +134,42 @@ api/contract.schema.json       generated     ← never hand-edit
 models, so the two cannot drift. `python -m gluless.schema --check` is the same
 gate for CI.
 
+### IR v0.1.0 is frozen
+
+v0.1.0 is the public contract. `tests/test_ir_freeze.py` pins the sha256 of
+both generated schemas (`api/contract.schema.json`,
+`api/approval.schema.json`). Any change to `models.py` that changes a schema
+is a new IR version (new `IR_VERSION`, new `$id`s, new pin), never an edit of
+0.1.0. A document whose `ir_version` is not `"0.1.0"` is rejected.
+
+Structural rules the models enforce (fail closed, before any I/O):
+
+- undeclared keys anywhere are rejected (`additionalProperties: false`)
+- duplicate `id` among utilities, goals, limits or evidence requirements
+- `evidence_policy.required` naming an undeclared requirement
+
 Shape: `Contract{ id, ir_version, goals[], limits[], utilities[],
-evidence_requirements[] }`, where a `Utility` carries `id`, `namespace`,
+evidence_requirements[], evidence_policy }`, where a `Utility` carries `id`, `namespace`,
 `name`, declared `type` and `side_effects`, a `transport`, `auth`, and
 `provenance`. Every node sets `additionalProperties: false`: an undeclared key
 in a serialized IR document is an error, because the IR carries authority
 decisions and must fail closed the way the Limit evaluator does.
 
 `provenance` records where a Utility came from and is **never** consulted for
-authority.
+authority. `cost` is the declared spend per invocation in the integer units a
+`budget spend` Limit counts; `null` means undeclared, which fails closed under a
+spend budget.
+
+`evidence_policy` says what suffices for completion: `required` lists the
+EvidenceRequirement ids that must hold (`null` = all declared). Re-observing
+state after the last mutation, and binding evidence to the contract digest, are
+runtime invariants rather than policy switches.
+
+`Approval{ contract, action, utility, decision, approver, reason, ir_version }`
+is the approval record (`api/approval.schema.json`). `contract` is
+`<id>@sha256:<hex>`; `action` is the digest of the exact pending action the
+runtime reported with `waiting_for_approval`. An approval naming any other
+contract or action authorizes nothing.
 
 Why Pydantic: `ag-ui-protocol` already requires it, so it adds no dependency;
 it both validates instances and emits JSON Schema, so one definition serves the
@@ -124,6 +201,23 @@ A Contract's identity for approval, evidence and delegation is its content
 digest: `sha256` over the canonical JSON form (sorted keys, no insignificant
 whitespace) of the IR document (`gluless.ir.digest`). `<id>@<digest>` names
 one exact contract.
+
+## Static validation and conformance
+
+`gluless.validate` is the static authority check (SACT). It runs in the
+runtime's `contract.validate` step, before any I/O, and reports violations with
+stable codes: `limit.unparseable`, `limit.selector_unmatched` (an exact id,
+`Ns.*` prefix or bare word naming no declared utility; effect classes and
+utility types are categories and may be empty), `utility.unresolved` and
+`utility.effect_type_mismatch` (a `read` utility declaring a mutating effect).
+Structural errors from the models are code `schema`.
+
+Observations are invocations: the runtime authorizes the read it observes with
+exactly as it authorizes a mutation.
+
+The language-neutral suite in [conformance/v0.1](../conformance/v0.1/README.md)
+pins both static (SACT) and dynamic (DACT: no run sent an unauthorized
+invocation, judged from the capability server's own call log) behaviour.
 
 ## Non-negotiables (short)
 

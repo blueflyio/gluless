@@ -48,7 +48,7 @@ What governs execution. Capability availability does not imply permission.
 
 Evaluation is **declaration order, last match wins**. Selectors are exact (no substring matching): `*`, `Work.*`, a full utility id, a bare final segment, a side-effect class, or a utility type.
 
-`require approval for <selector>` stops with `waiting_for_approval`. **Resume after approval is not implemented yet.**
+`require approval for <selector>` stops with `waiting_for_approval` and reports the pending action's digest. `GluLessRuntime.resume` continues only with an Approval bound to that exact contract digest and action, once.
 
 Utilities with side effect `unknown` are denied unless a Limit names them.
 

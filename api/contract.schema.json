@@ -1,5 +1,29 @@
 {
   "$defs": {
+    "EvidencePolicy": {
+      "additionalProperties": false,
+      "description": "What suffices for completion (Evidence-Backed Completion).\n\nA run is satisfied only when every Goal is true against state re-observed\nafter the last mutation AND every required EvidenceRequirement holds\nagainst that same observation. Re-observation and binding evidence to the\ncontract digest are invariants of the runtime, not policy options.",
+      "properties": {
+        "required": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ids of the EvidenceRequirements that must hold. Null means every declared requirement.",
+          "title": "Required"
+        }
+      },
+      "title": "EvidencePolicy",
+      "type": "object"
+    },
     "EvidenceRequirement": {
       "additionalProperties": false,
       "description": "An assertion that must hold over observed state for a run to be provable.",
@@ -54,7 +78,7 @@
           "title": "Description"
         },
         "expression": {
-          "description": "Goal expression. The runtime currently evaluates '<dotted.path> == <value>' and '!='.",
+          "description": "Goal predicate over observed state, in the goal language: '<path> <op> <literal>' (==, !=, <, <=, >, >=), 'exists <path>', 'all <path>: <predicate>', joined by 'and' or newlines.",
           "title": "Expression",
           "type": "string"
         },
@@ -80,7 +104,7 @@
       "description": "An authority rule. Evaluated in declaration order; the last match wins.",
       "properties": {
         "action_pattern": {
-          "description": "'allow <selector>' | 'deny <selector>' | 'require approval for <selector>'.",
+          "description": "'allow <selector>' | 'deny <selector>' | 'require approval for <selector>' | 'budget calls <n>' | 'budget wall_time_ms <n>' | 'budget spend <n>'.",
           "title": "Action Pattern",
           "type": "string"
         },
@@ -142,6 +166,20 @@
           },
           "title": "Auth",
           "type": "array"
+        },
+        "cost": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Declared spend per invocation, in the integer units the contract's spend budget counts. Null means undeclared: under a spend budget an undeclared cost fails closed.",
+          "title": "Cost"
         },
         "description": {
           "description": "Human-readable summary. Never used for authority.",
@@ -286,6 +324,9 @@
   "additionalProperties": false,
   "description": "The root IR document. Produced by the `.glu` parser, the YAML compiler, or\nassembled from imported Utilities; consumed by the runtime and the resolver.",
   "properties": {
+    "evidence_policy": {
+      "$ref": "#/$defs/EvidencePolicy"
+    },
     "evidence_requirements": {
       "items": {
         "$ref": "#/$defs/EvidenceRequirement"
@@ -305,8 +346,9 @@
       "type": "string"
     },
     "ir_version": {
+      "const": "0.1.0",
       "default": "0.1.0",
-      "description": "Version of the IR schema this document conforms to.",
+      "description": "Version of the IR schema this document conforms to. Any other value fails closed.",
       "title": "Ir Version",
       "type": "string"
     },
