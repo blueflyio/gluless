@@ -1,0 +1,86 @@
+{
+  "code": "limit.selector_unmatched",
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny Svc.service.restrat",
+        "id": "l0"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "",
+        "id": "Svc.service.restart",
+        "name": "service.restart",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "POST",
+          "path": "/service/restart",
+          "responses": {
+            "200": {
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "mutation"
+      }
+    ]
+  },
+  "description": "A rule naming a capability that is not declared is a typo that would silently not apply.",
+  "expect": "reject",
+  "name": "reject-exact-selector-unmatched"
+}

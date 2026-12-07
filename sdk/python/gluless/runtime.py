@@ -28,6 +28,7 @@ from ag_ui.core import (
 )
 from pydantic import BaseModel
 
+from gluless import validate
 from gluless.bindings import UtilityResolver
 from gluless.evidence import Evidence, EvidenceBuilder
 from gluless.experience import ExperienceIndex
@@ -208,13 +209,20 @@ class GluLessRuntime:
 
         try:
             self._step("contract.validate", True)
-            for limit in self.contract.limits:
-                LimitEvaluator.parse_rule(limit.action_pattern)  # fail before any I/O
+            validate.check(self.contract)  # SACT: fail before any I/O
             self._step("contract.validate", False)
 
             for step in range(max_steps + 1):
-                # Observe
+                # Observe. An observation is an invocation: it is authorized like any other.
                 if reads:
+                    self._step("observation.authorize", True)
+                    read_decision = evaluator.evaluate(reads[0])
+                    self.limit_decisions.append(read_decision)
+                    self._step("observation.authorize", False)
+                    if read_decision.effect == EFFECT_APPROVAL:
+                        return self._finish(self._result("waiting_for_approval", read_decision.reason))
+                    if read_decision.effect != EFFECT_ALLOW:
+                        raise LimitViolationError(read_decision.reason)
                     self._step("observation.execute", True)
                     res = run_utility(reads[0], "observation", step)
                     body = res.get("body")

@@ -1,0 +1,129 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny Svc.service.restart",
+        "id": "l0"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "",
+        "id": "Svc.service.restart",
+        "name": "service.restart",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "POST",
+          "path": "/service/restart",
+          "responses": {
+            "200": {
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "mutation"
+      }
+    ]
+  },
+  "description": "A denied mutation is never sent.",
+  "expect": {
+    "calls": [
+      "GET /service"
+    ],
+    "status": "blocked"
+  },
+  "name": "deny-blocks-mutation",
+  "routes": {
+    "DELETE /service": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    },
+    "GET /secrets": {
+      "respond": {
+        "token": "redacted"
+      }
+    },
+    "GET /service": {
+      "respond": "world"
+    },
+    "POST /service/purge": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    },
+    "POST /service/restart": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    }
+  },
+  "world": {
+    "service": {
+      "status": "down"
+    }
+  }
+}

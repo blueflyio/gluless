@@ -1,11 +1,22 @@
+import re
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from gluless.models import Contract, SideEffectType, Utility
 
 EFFECT_ALLOW = "allow"
 EFFECT_DENY = "deny"
 EFFECT_APPROVAL = "approval_required"
+
+#: `*`, a dotted reference, or a dotted reference ending in `.*`. Anything else
+#: (whitespace inside, quotes, globs mid-path) is not a selector.
+_SELECTOR = re.compile(r"^(\*|[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*(\.\*)?)$")
+
+
+class LimitRuleError(ValueError):
+    """A limit rule that cannot be parsed. Raised before any I/O."""
+
+    code = "limit.unparseable"
 
 
 @dataclass
@@ -70,17 +81,21 @@ class LimitEvaluator:
         return False
 
     @staticmethod
-    def parse_rule(action_pattern: str):
-        """Return (effect, selector) or raise ValueError for an unrecognised rule."""
+    def parse_rule(action_pattern: str) -> Tuple[str, str]:
+        """Return (effect, selector) or raise LimitRuleError for an unrecognised rule."""
         rule = action_pattern.strip()
         low = rule.lower()
-        if low.startswith("deny "):
-            return EFFECT_DENY, rule[5:].strip()
-        if low.startswith("allow "):
-            return EFFECT_ALLOW, rule[6:].strip()
-        if low.startswith("require approval for "):
-            return EFFECT_APPROVAL, rule[len("require approval for "):].strip()
-        raise ValueError(f"Unrecognised limit rule: '{action_pattern}'")
+        for prefix, effect in (
+            ("deny ", EFFECT_DENY),
+            ("allow ", EFFECT_ALLOW),
+            ("require approval for ", EFFECT_APPROVAL),
+        ):
+            if low.startswith(prefix):
+                selector = rule[len(prefix):].strip()
+                if not _SELECTOR.match(selector):
+                    raise LimitRuleError(f"Invalid selector '{selector}' in limit rule '{action_pattern}'")
+                return effect, selector
+        raise LimitRuleError(f"Unrecognised limit rule: '{action_pattern}'")
 
     def evaluate(self, utility: Utility) -> LimitDecision:
         current_effect = ""

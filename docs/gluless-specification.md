@@ -152,6 +152,23 @@ digest: `sha256` over the canonical JSON form (sorted keys, no insignificant
 whitespace) of the IR document (`gluless.ir.digest`). `<id>@<digest>` names
 one exact contract.
 
+## Static validation and conformance
+
+`gluless.validate` is the static authority check (SACT). It runs in the
+runtime's `contract.validate` step, before any I/O, and reports violations with
+stable codes: `limit.unparseable`, `limit.selector_unmatched` (an exact id,
+`Ns.*` prefix or bare word naming no declared utility; effect classes and
+utility types are categories and may be empty), `utility.unresolved` and
+`utility.effect_type_mismatch` (a `read` utility declaring a mutating effect).
+Structural errors from the models are code `schema`.
+
+Observations are invocations: the runtime authorizes the read it observes with
+exactly as it authorizes a mutation.
+
+The language-neutral suite in [conformance/v0.1](../conformance/v0.1/README.md)
+pins both static (SACT) and dynamic (DACT: no run sent an unauthorized
+invocation, judged from the capability server's own call log) behaviour.
+
 ## Non-negotiables (short)
 
 - Limits are deterministic; models do not self-authorize
