@@ -84,15 +84,42 @@ api/contract.schema.json       generated     ← never hand-edit
 models, so the two cannot drift. `python -m gluless.schema --check` is the same
 gate for CI.
 
+### IR v0.1.0 is frozen
+
+v0.1.0 is the public contract. `tests/test_ir_freeze.py` pins the sha256 of
+both generated schemas (`api/contract.schema.json`,
+`api/approval.schema.json`). Any change to `models.py` that changes a schema
+is a new IR version (new `IR_VERSION`, new `$id`s, new pin), never an edit of
+0.1.0. A document whose `ir_version` is not `"0.1.0"` is rejected.
+
+Structural rules the models enforce (fail closed, before any I/O):
+
+- undeclared keys anywhere are rejected (`additionalProperties: false`)
+- duplicate `id` among utilities, goals, limits or evidence requirements
+- `evidence_policy.required` naming an undeclared requirement
+
 Shape: `Contract{ id, ir_version, goals[], limits[], utilities[],
-evidence_requirements[] }`, where a `Utility` carries `id`, `namespace`,
+evidence_requirements[], evidence_policy }`, where a `Utility` carries `id`, `namespace`,
 `name`, declared `type` and `side_effects`, a `transport`, `auth`, and
 `provenance`. Every node sets `additionalProperties: false`: an undeclared key
 in a serialized IR document is an error, because the IR carries authority
 decisions and must fail closed the way the Limit evaluator does.
 
 `provenance` records where a Utility came from and is **never** consulted for
-authority.
+authority. `cost` is the declared spend per invocation in the integer units a
+`budget spend` Limit counts; `null` means undeclared, which fails closed under a
+spend budget.
+
+`evidence_policy` says what suffices for completion: `required` lists the
+EvidenceRequirement ids that must hold (`null` = all declared). Re-observing
+state after the last mutation, and binding evidence to the contract digest, are
+runtime invariants rather than policy switches.
+
+`Approval{ contract, action, utility, decision, approver, reason, ir_version }`
+is the approval record (`api/approval.schema.json`). `contract` is
+`<id>@sha256:<hex>`; `action` is the digest of the exact pending action the
+runtime reported with `waiting_for_approval`. An approval naming any other
+contract or action authorizes nothing.
 
 Why Pydantic: `ag-ui-protocol` already requires it, so it adds no dependency;
 it both validates instances and emits JSON Schema, so one definition serves the

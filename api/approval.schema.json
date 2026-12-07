@@ -1,0 +1,68 @@
+{
+  "$defs": {
+    "ApprovalDecision": {
+      "enum": [
+        "approved",
+        "denied"
+      ],
+      "title": "ApprovalDecision",
+      "type": "string"
+    }
+  },
+  "$id": "https://gluless.dev/schema/approval-0.1.0.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A decision bound to one exact contract and one exact action (ABD).\n\n`contract` is '<id>@sha256:<hex>' of the contract the run executes;\n`action` is the digest of the pending action the runtime reported when it\nstopped with waiting_for_approval. An approval that names any other\ncontract or action authorizes nothing. A conversation turn is not an\napproval.",
+  "properties": {
+    "action": {
+      "description": "'sha256:<hex>' digest of the exact pending action approved or denied.",
+      "title": "Action",
+      "type": "string"
+    },
+    "approver": {
+      "description": "Identity of the human or policy that decided.",
+      "title": "Approver",
+      "type": "string"
+    },
+    "contract": {
+      "description": "'<contract id>@sha256:<hex>' this approval is bound to.",
+      "title": "Contract",
+      "type": "string"
+    },
+    "decision": {
+      "$ref": "#/$defs/ApprovalDecision"
+    },
+    "ir_version": {
+      "const": "0.1.0",
+      "default": "0.1.0",
+      "title": "Ir Version",
+      "type": "string"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reason"
+    },
+    "utility": {
+      "description": "Utility id of the pending action. Informational; the action digest binds.",
+      "title": "Utility",
+      "type": "string"
+    }
+  },
+  "required": [
+    "contract",
+    "action",
+    "utility",
+    "decision",
+    "approver"
+  ],
+  "title": "Approval",
+  "type": "object"
+}
