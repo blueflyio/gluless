@@ -42,7 +42,16 @@ Rules:
 - Last matching rule wins
 - Side effect `unknown` does not inherit `create` authority; deny unless named
 
-`waiting_for_approval` is emitted; **resume is not implemented**.
+`waiting_for_approval` stops the run before the invocation and reports a
+`pending_approval`: the contract ref (`<id>@sha256:<hex>`) and the digest of
+the exact action (contract, run, step, kind, utility, inputs). Run state is
+persisted through a `RunStore` (`FileRunStore` writes `$GLULESS_HOME/runs`).
+`GluLessRuntime.resume(approval, store, ...)` continues only when the Approval
+names that exact contract and action and the runtime holds the same contract;
+otherwise it raises `ApprovalBindingError` before any I/O and the run stays
+waiting. An approval is single-use (consumed and persisted before the action is
+sent), the run re-observes before acting, changed inputs need a new approval,
+and a denied approval ends the run `blocked`.
 
 ## Utilities
 

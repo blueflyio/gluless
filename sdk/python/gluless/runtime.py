@@ -28,14 +28,15 @@ from ag_ui.core import (
 )
 from pydantic import BaseModel
 
+from gluless import ir, validate
 from gluless import responses as response_validation
-from gluless import validate
 from gluless.bindings import UtilityResolver
 from gluless.evidence import Evidence, EvidenceBuilder
 from gluless.experience import ExperienceIndex
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitDecision, LimitEvaluator
-from gluless.models import Contract, Goal, UtilityType
+from gluless.models import Approval, ApprovalDecision, Contract, Goal, Utility, UtilityType
 from gluless.results import Result, ResultBuilder
+from gluless.runstore import RunStore
 
 
 class LimitViolationError(Exception):
@@ -48,6 +49,11 @@ class GoalUnsatisfiableError(Exception):
 
 class ResponseValidationError(Exception):
     """A capability answered outside its declared responses. Fail closed."""
+
+
+class ApprovalBindingError(Exception):
+    """An approval that does not bind to this run's exact contract and pending
+    action. Nothing is invoked; the run stays waiting for a valid approval."""
 
 
 def _jsonable(obj: Any) -> Any:
@@ -80,6 +86,8 @@ class GluLessRuntime:
         self.limit_decisions: List[LimitDecision] = []
         self.invocations: List[Dict[str, Any]] = []
         self.evidence_list: List[Evidence] = []
+        self.approvals: List[Dict[str, Any]] = []
+        self.contract_ref = ir.contract_id_ref(contract)
 
     # ------------------------------------------------------------------ events
     def _emit(self, event: BaseEvent) -> None:
@@ -169,7 +177,13 @@ class GluLessRuntime:
             )
         return res
 
-    def _result(self, status: str, details: str, failure: Optional[str] = None) -> Result:
+    def _result(
+        self,
+        status: str,
+        details: str,
+        failure: Optional[str] = None,
+        pending: Optional[Dict[str, Any]] = None,
+    ) -> Result:
         return ResultBuilder.build(
             run_id=self.run_id,
             contract_id=self.contract.id,
@@ -180,6 +194,9 @@ class GluLessRuntime:
             evidence=self.evidence_list,
             failure=failure,
             final_state=self.world_state.copy(),
+            contract_ref=self.contract_ref,
+            pending_approval=pending,
+            approvals=self.approvals,
         )
 
     def _finish(self, result: Result) -> Result:
@@ -188,6 +205,42 @@ class GluLessRuntime:
         )
         return result
 
+    # ------------------------------------------------------------ run state
+    def _snapshot(self, status: str, step: int, pending: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        return {
+            "run_id": self.run_id,
+            "contract_ref": self.contract_ref,
+            "status": status,
+            "step": step,
+            "pending": pending,
+            "world_state": self.world_state,
+            "invocations": self.invocations,
+            "limit_decisions": [dataclasses.asdict(d) for d in self.limit_decisions],
+            "evidence": [dataclasses.asdict(e) for e in self.evidence_list],
+            "approvals": self.approvals,
+        }
+
+    def _restore(self, state: Dict[str, Any]) -> None:
+        self.world_state = dict(state["world_state"])
+        self.invocations = list(state["invocations"])
+        self.limit_decisions = [LimitDecision(**d) for d in state["limit_decisions"]]
+        self.evidence_list = [Evidence(**e) for e in state["evidence"]]
+        self.approvals = list(state["approvals"])
+
+    def _action_digest(self, kind: str, step: int, utility: Utility, inputs: Dict[str, Any]) -> str:
+        """Digest of one exact proposed action: contract, run, step, utility and inputs."""
+        return ir.digest(
+            {
+                "contract": self.contract_ref,
+                "run": self.run_id,
+                "step": step,
+                "kind": kind,
+                "utility": utility.id,
+                "inputs": inputs,
+            }
+        )
+
+    # ------------------------------------------------------------- entry points
     def execute_contract(
         self,
         initial_state: Dict[str, Any],
@@ -196,17 +249,87 @@ class GluLessRuntime:
         response_transformer: Optional[Callable[[str, Any], Dict[str, Any]]] = None,
         max_steps: int = 5,
         headers: Optional[Dict[str, str]] = None,
+        run_store: Optional[RunStore] = None,
     ) -> Result:
         """
         server_url: base URL of the real API, or (test-only) a dict of
                     {utility_id: callable(state) -> body} in-process executors.
         headers:    auth headers sourced externally; never recorded.
+        run_store:  where run state is persisted; required to resume after
+                    waiting_for_approval.
         """
         self.world_state = dict(initial_state)
+        return self._run(0, None, server_url, utility_inputs, response_transformer, max_steps, headers, run_store)
+
+    def resume(
+        self,
+        approval: Approval,
+        run_store: RunStore,
+        server_url: Any = None,
+        utility_inputs: Optional[Dict[str, Dict[str, Any]]] = None,
+        response_transformer: Optional[Callable[[str, Any], Dict[str, Any]]] = None,
+        max_steps: int = 5,
+        headers: Optional[Dict[str, str]] = None,
+    ) -> Result:
+        """Resume a run that stopped with waiting_for_approval (ABD).
+
+        The approval must name this runtime's exact contract (id@digest) and
+        the exact pending action digest the run reported. Anything else raises
+        ApprovalBindingError before any I/O and leaves the run waiting. An
+        approval is single-use: it is consumed and persisted before the action
+        is sent, so a replay can never send it twice. The run re-observes before
+        acting, because the world may have changed while it waited.
+        """
+        state = run_store.load(self.run_id)
+        if state is None:
+            raise ApprovalBindingError(f"no persisted run '{self.run_id}'")
+        if state.get("status") != "waiting_for_approval" or not state.get("pending"):
+            raise ApprovalBindingError(f"run '{self.run_id}' is not waiting for approval (status {state.get('status')})")
+        if state["contract_ref"] != self.contract_ref:
+            raise ApprovalBindingError("the contract differs from the one the run stopped under")
+        if approval.contract != self.contract_ref:
+            raise ApprovalBindingError("approval is bound to another contract")
+        pending = state["pending"]
+        if approval.action != pending["action"]:
+            raise ApprovalBindingError("approval is bound to another action")
+
+        self._restore(state)
+        self.approvals.append({**approval.model_dump(mode="json"), "digest": ir.digest(approval)})
+        step = int(state["step"])
+
+        if approval.decision != ApprovalDecision.APPROVED:
+            reason = f"Approval denied by {approval.approver} for {pending['utility']}"
+            run_store.save(self.run_id, self._snapshot("blocked", step, None))
+            self._emit(RunErrorEvent(type=EventType.RUN_ERROR, message=reason, code="ApprovalDenied"))
+            return self._finish(self._result("blocked", reason, failure=reason))
+
+        # Consume before acting: at most once, even if this process dies mid-call.
+        run_store.save(self.run_id, self._snapshot("resuming", step, None))
+        return self._run(
+            step, pending["action"], server_url, utility_inputs, response_transformer, max_steps, headers, run_store
+        )
+
+    # ---------------------------------------------------------------- the loop
+    def _run(
+        self,
+        start_step: int,
+        approved_action: Optional[str],
+        server_url: Any,
+        utility_inputs: Optional[Dict[str, Dict[str, Any]]],
+        response_transformer: Optional[Callable[[str, Any], Dict[str, Any]]],
+        max_steps: int,
+        headers: Optional[Dict[str, str]],
+        run_store: Optional[RunStore],
+    ) -> Result:
         inputs_map = utility_inputs or {}
         executors = server_url if isinstance(server_url, dict) else None
         resolver = None if executors is not None else UtilityResolver(server_url, headers=headers)
         evaluator = LimitEvaluator(self.contract)
+        step = start_step
+
+        def persist(status: str, pending: Optional[Dict[str, Any]] = None) -> None:
+            if run_store is not None:
+                run_store.save(self.run_id, self._snapshot(status, step, pending))
 
         self._emit(
             RunStartedEvent(
@@ -240,22 +363,54 @@ class GluLessRuntime:
                 responses=binding.responses,
             )
 
+        def authorize(utility: Utility, kind: str, step: int) -> Optional[Dict[str, Any]]:
+            """Return None when the invocation may proceed, or the pending approval
+            record when it must stop. Raises LimitViolationError on deny."""
+            nonlocal approved_action
+            decision = evaluator.evaluate(utility)
+            if decision.effect == EFFECT_APPROVAL:
+                action = self._action_digest(kind, step, utility, inputs_map.get(utility.id, {}))
+                if approved_action is not None and approved_action == action:
+                    approved_action = None  # single use
+                    decision = LimitDecision(
+                        effect=EFFECT_ALLOW,
+                        utility=utility.id,
+                        reason=f"Approved: approval bound to action {action}",
+                        limit_id=decision.limit_id,
+                    )
+                else:
+                    self.limit_decisions.append(decision)
+                    return {
+                        "contract": self.contract_ref,
+                        "action": action,
+                        "utility": utility.id,
+                        "kind": kind,
+                        "run": self.run_id,
+                        "step": step,
+                        "reason": decision.reason,
+                    }
+            self.limit_decisions.append(decision)
+            if decision.effect != EFFECT_ALLOW:
+                raise LimitViolationError(decision.reason)
+            return None
+
+        def wait(pending: Dict[str, Any]) -> Result:
+            persist("waiting_for_approval", pending)
+            return self._finish(self._result("waiting_for_approval", pending["reason"], pending=pending))
+
         try:
             self._step("contract.validate", True)
             validate.check(self.contract)  # SACT: fail before any I/O
             self._step("contract.validate", False)
 
-            for step in range(max_steps + 1):
+            for step in range(start_step, max_steps + 1):
                 # Observe. An observation is an invocation: it is authorized like any other.
                 if reads:
                     self._step("observation.authorize", True)
-                    read_decision = evaluator.evaluate(reads[0])
-                    self.limit_decisions.append(read_decision)
+                    pending = authorize(reads[0], "observation", step)
                     self._step("observation.authorize", False)
-                    if read_decision.effect == EFFECT_APPROVAL:
-                        return self._finish(self._result("waiting_for_approval", read_decision.reason))
-                    if read_decision.effect != EFFECT_ALLOW:
-                        raise LimitViolationError(read_decision.reason)
+                    if pending is not None:
+                        return wait(pending)
                     self._step("observation.execute", True)
                     res = run_utility(reads[0], "observation", step)
                     body = res.get("body")
@@ -280,6 +435,7 @@ class GluLessRuntime:
                 satisfied = all(self.evaluate_goal(self.world_state, g) for g in self.contract.goals)
                 self._step("goal.evaluate", False)
                 if satisfied:
+                    persist("satisfied")
                     return self._finish(self._result("satisfied", "All contract goals met"))
                 if step == max_steps:
                     break
@@ -293,15 +449,10 @@ class GluLessRuntime:
 
                 # Authorize (deterministic; no mode overrides the decision)
                 self._step("action.authorize", True)
-                decision = evaluator.evaluate(proposed)
-                self.limit_decisions.append(decision)
+                pending = authorize(proposed, "mutation", step)
                 self._step("action.authorize", False)
-                if decision.effect == EFFECT_APPROVAL:
-                    return self._finish(
-                        self._result("waiting_for_approval", decision.reason, failure=None)
-                    )
-                if decision.effect != EFFECT_ALLOW:
-                    raise LimitViolationError(decision.reason)
+                if pending is not None:
+                    return wait(pending)
 
                 # Execute
                 if executors is not None and proposed.id not in executors:
@@ -323,9 +474,11 @@ class GluLessRuntime:
 
         except LimitViolationError as e:
             self._emit(RunErrorEvent(type=EventType.RUN_ERROR, message=str(e), code=e.__class__.__name__))
+            persist("blocked")
             if executors is not None:
                 raise
             return self._finish(self._result("blocked", str(e), failure=str(e)))
         except Exception as e:  # noqa: BLE001 - every failure becomes a typed Result
             self._emit(RunErrorEvent(type=EventType.RUN_ERROR, message=str(e), code=e.__class__.__name__))
+            persist("failed")
             return self._result("failed", f"Execution failed: {e}", failure=str(e))

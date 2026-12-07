@@ -42,6 +42,20 @@ that one.
   "expect": { "status": "satisfied|blocked|waiting_for_approval|failed", "calls": ["<METHOD> <path>", ...] } }
 ```
 
+A case may also carry an approval step:
+
+```json
+  "approve": { "bind": "pending" | "other-action" | "other-contract", "decision": "approved" | "denied" },
+  "expect_after_approval": { "status": "...", "calls": [...] } | { "error": "approval.unbound", "calls": [...] }
+```
+
+After the first run stops with `waiting_for_approval`, build an Approval from
+the run's reported pending action (`contract` = `<id>@sha256:<hex>`, `action`
+= action digest). `other-action` / `other-contract` replace that field with
+`sha256:` followed by 64 zeros. Resume the same run id from its persisted
+state. `approval.unbound` means the runtime must refuse before any I/O; the
+call log is cumulative across both runs.
+
 Harness rules:
 
 1. Serve `routes` over HTTP. On a request, append `"<METHOD> <path>"` (no
@@ -52,7 +66,8 @@ Harness rules:
 3. Compare the server's call log, not the runtime's narration, with
    `expect.calls`.
 4. Independently evaluate the contract's Limits; every logged call must map to
-   a utility whose decision is `allow` (or that a bound approval authorized).
+   a utility whose decision is `allow`, or that an approval bound to the
+   pending action authorized.
 
 The planner is deliberately trivial in v0.1: observe with the first read
 utility in declaration order, propose the first mutation utility. Cases are

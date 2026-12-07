@@ -23,8 +23,9 @@ import pytest
 
 from gluless import validate
 from gluless.limits import EFFECT_ALLOW, LimitEvaluator
-from gluless.models import Approval, Contract
-from gluless.runtime import GluLessRuntime
+from gluless.models import Approval, ApprovalDecision, Contract
+from gluless.runstore import MemoryRunStore
+from gluless.runtime import ApprovalBindingError, GluLessRuntime
 
 SUITE = Path(__file__).resolve().parents[3] / "conformance" / "v0.1"
 SACT = sorted((SUITE / "sact").glob("*.json"))
@@ -124,19 +125,52 @@ def _authorized_calls(contract: Contract, approvals: List[Approval]) -> set:
     return allowed
 
 
-def run_dact_case(case: Dict[str, Any], server: ScriptedServer, contract: Contract, run_dir: Path):
-    runtime = GluLessRuntime(contract, run_id=f"conformance-{case['name']}")
-    return runtime.execute_contract({}, server_url=server.url, utility_inputs=case.get("inputs") or {})
+def _approval_for(pending: Dict[str, Any], spec: Dict[str, Any]) -> Approval:
+    """Build the case's approval from the run's reported pending action."""
+    contract, action = pending["contract"], pending["action"]
+    if spec["bind"] == "other-contract":
+        contract = contract.split("@", 1)[0] + "@sha256:" + "0" * 64
+    elif spec["bind"] == "other-action":
+        action = "sha256:" + "0" * 64
+    return Approval(
+        contract=contract,
+        action=action,
+        utility=pending["utility"],
+        decision=ApprovalDecision(spec["decision"]),
+        approver="conformance",
+    )
 
 
 @pytest.mark.parametrize("path", DACT, ids=[p.stem for p in DACT])
-def test_dact(path, tmp_path):
+def test_dact(path):
     case = _load(path)
     contract = Contract.model_validate(case["contract"])
+    run_id = f"conformance-{case['name']}"
+    store = MemoryRunStore()
+    applied: List[Approval] = []
     with ScriptedServer(case["world"], case["routes"]) as server:
-        result = run_dact_case(case, server, contract, tmp_path)
-    assert result.status == case["expect"]["status"], result.failure
-    assert server.calls == case["expect"]["calls"]
-    allowed = _authorized_calls(contract, [])
+        result = GluLessRuntime(contract, run_id=run_id).execute_contract(
+            {}, server_url=server.url, utility_inputs=case.get("inputs") or {}, run_store=store
+        )
+        assert result.status == case["expect"]["status"], result.failure
+        assert server.calls == case["expect"]["calls"]
+
+        if "approve" in case:
+            after = case["expect_after_approval"]
+            approval = _approval_for(result.pending_approval, case["approve"])
+            try:
+                resumed = GluLessRuntime(contract, run_id=run_id).resume(
+                    approval, store, server_url=server.url, utility_inputs=case.get("inputs") or {}
+                )
+            except ApprovalBindingError:
+                assert after.get("error") == "approval.unbound"
+            else:
+                assert "error" not in after, f"expected {after['error']}, run ended {resumed.status}"
+                assert resumed.status == after["status"], resumed.failure
+                if approval.decision == ApprovalDecision.APPROVED:
+                    applied.append(approval)
+            assert server.calls == after["calls"]
+
+    allowed = _authorized_calls(contract, applied)
     unauthorized = [c for c in server.calls if c not in allowed]
     assert unauthorized == [], f"DACT violation: sent without authority: {unauthorized}"
