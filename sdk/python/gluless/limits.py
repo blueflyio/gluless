@@ -1,12 +1,17 @@
 import re
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from gluless.models import Contract, SideEffectType, Utility
 
 EFFECT_ALLOW = "allow"
 EFFECT_DENY = "deny"
 EFFECT_APPROVAL = "approval_required"
+EFFECT_BUDGET = "budget"
+
+#: Budget dimensions (Budget As Type). `calls` counts invocations, observations
+#: included; `wall_time_ms` is active run time; `spend` sums Utility.cost.
+BUDGET_DIMENSIONS = ("calls", "wall_time_ms", "spend")
 
 #: `*`, a dotted reference, or a dotted reference ending in `.*`. Anything else
 #: (whitespace inside, quotes, globs mid-path) is not a selector.
@@ -81,8 +86,39 @@ class LimitEvaluator:
         return False
 
     @staticmethod
-    def parse_rule(action_pattern: str) -> Tuple[str, str]:
-        """Return (effect, selector) or raise LimitRuleError for an unrecognised rule."""
+    def parse_budget(action_pattern: str) -> Optional[Tuple[str, int]]:
+        """Return (dimension, ceiling) for 'budget <dimension> <n>', None for any
+        other rule form, or raise LimitRuleError for a malformed budget."""
+        parts = action_pattern.split()
+        if not parts or parts[0].lower() != "budget":
+            return None
+        if len(parts) != 3 or parts[1] not in BUDGET_DIMENSIONS or not parts[2].isdigit():
+            raise LimitRuleError(
+                f"Invalid budget '{action_pattern}': expected 'budget <{'|'.join(BUDGET_DIMENSIONS)}> <non-negative integer>'"
+            )
+        return parts[1], int(parts[2])
+
+    @classmethod
+    def budgets(cls, contract: Contract) -> Dict[str, int]:
+        """Every declared budget. A dimension declared twice is an error: two
+        ceilings for one resource is ambiguity, and ambiguity is not authority."""
+        out: Dict[str, int] = {}
+        for limit in contract.limits:
+            parsed = cls.parse_budget(limit.action_pattern)
+            if parsed is None:
+                continue
+            dimension, ceiling = parsed
+            if dimension in out:
+                raise LimitRuleError(f"budget '{dimension}' is declared more than once")
+            out[dimension] = ceiling
+        return out
+
+    @staticmethod
+    def parse_rule(action_pattern: str) -> Tuple[str, Optional[str]]:
+        """Return (effect, selector) or raise LimitRuleError for an unrecognised rule.
+        A budget rule returns (EFFECT_BUDGET, None): it governs amounts, not selectors."""
+        if LimitEvaluator.parse_budget(action_pattern) is not None:
+            return EFFECT_BUDGET, None
         rule = action_pattern.strip()
         low = rule.lower()
         for prefix, effect in (
@@ -104,6 +140,8 @@ class LimitEvaluator:
 
         for limit in self.contract.limits:
             effect, selector = self.parse_rule(limit.action_pattern)
+            if effect == EFFECT_BUDGET:
+                continue
             if self._matches(selector, utility):
                 current_effect = effect
                 current_limit_id = limit.id

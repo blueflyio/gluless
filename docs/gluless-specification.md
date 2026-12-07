@@ -53,6 +53,23 @@ waiting. An approval is single-use (consumed and persisted before the action is
 sent), the run re-observes before acting, changed inputs need a new approval,
 and a denied approval ends the run `blocked`.
 
+### Budgets (Budget As Type)
+
+A budget is a Limit, so it lives in the same list and the same digest:
+
+    budget calls <n>          at most n invocations, observations included
+    budget wall_time_ms <n>   at most n ms of active run time (approval waits excluded)
+    budget spend <n>          sum of Utility.cost over invocations
+
+A budget is checked before every invocation and charged when the call is
+attempted, so an exhausted budget stops the run before the call and the run
+ends `blocked`. Under a spend budget a utility with undeclared cost (`null`)
+is refused. One dimension declared twice is `budget.conflict`; budgets do not
+take part in last-match-wins. Wall time also caps each call's timeout. Use is
+persisted with the run, survives approval resume and is reported in
+`Result.budget` as `{dimension: {limit, used}}`. The OpenAPI importer reads
+`x-gluless-cost` (non-negative integer) into `Utility.cost`.
+
 ## Utilities
 
 Today: OpenAPI operations annotated with:

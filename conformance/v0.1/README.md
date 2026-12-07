@@ -24,7 +24,8 @@ Violation codes (stable within v0.1):
 | Code | Meaning |
 |------|---------|
 | `schema` | Structural: unknown key, enum value, `ir_version`, duplicate id, dangling `evidence_policy.required` |
-| `limit.unparseable` | Rule is not a recognised form, or its selector is malformed |
+| `limit.unparseable` | Rule is not a recognised form, its selector is malformed, or a budget names an unknown dimension or a non-integer ceiling |
+| `budget.conflict` | One budget dimension declared more than once |
 | `limit.selector_unmatched` | Exact id, `Ns.*` prefix or bare word that names no declared utility (effect classes and utility types are categories and may be empty) |
 | `goal.unparseable` | A goal expression outside the goal language |
 | `evidence.unparseable` | An evidence assertion outside the goal language |
