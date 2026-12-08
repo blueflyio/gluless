@@ -2,7 +2,8 @@ Prove a GluLess contract under its Limits.
 
 The check that closes this step runs the GluLess prover on the contract named
 by this bead's `gluless.contract` metadata, binding its Utilities from
-`gluless.openapi` and calling `gluless.base_url`. Empty values use the pack
+`gluless.openapi` (a path, or a URL such as the API's own /openapi.json), calling
+`gluless.base_url` with `gluless.inputs`. Empty values use the pack
 defaults: the services-healthy contract against an ephemeral all-healthy mock.
 
 There is nothing to edit. Close this step; the check decides.
