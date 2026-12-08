@@ -1,0 +1,50 @@
+# GluLess deterministic verification (GitHub Actions).
+#
+# GitHub is the public mirror and where pull requests are reviewed, so the same
+# gate runs here. Behaviour must stay identical to .forgejo/workflows/verify.yml
+# (canonical) and .gitlab-ci.yml (transitional): lint, IR schema drift gate,
+# conformance suite and unit/e2e tests. Upstream actions only.
+
+name: verify
+
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+  # main and release/v* pushes run this gate through release.yml, which tags
+  # only after it passes.
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    env:
+      GLULESS_HOME: ${{ github.workspace }}/.gluless-ci
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        working-directory: sdk/python
+        run: pip install -q -e ".[dev]"
+      - name: Lint
+        working-directory: sdk/python
+        run: ruff check .
+      - name: IR schema drift gate
+        working-directory: sdk/python
+        run: python -m gluless.schema --check
+      - name: Tests
+        working-directory: sdk/python
+        run: pytest -q --junitxml=junit.xml
+      - name: Evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit
+          path: sdk/python/junit.xml
+          retention-days: 7

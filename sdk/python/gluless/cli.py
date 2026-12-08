@@ -13,22 +13,28 @@ import os
 import socket
 import sys
 import threading
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from uuid import uuid4
 
-from gluless.bindings import UtilityResolver
-from gluless.evidence import EvidenceBuilder
+from gluless import validate
 from gluless.importers.openapi import OpenAPIImporter
-from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitEvaluator
-from gluless.models import Contract, Goal, Utility, UtilityType
+from gluless.models import Contract, Utility
 from gluless.parser import parse_file
 from gluless.runtime import GluLessRuntime
 
 ENV_CONTRACT = "GLULESS_CONTRACT"
 ENV_OPENAPI = "GLULESS_OPENAPI"
 ENV_BASE_URL = "GLULESS_BASE_URL"
+ENV_INPUTS = "GLULESS_INPUTS"
+
+#: sysexits EX_TEMPFAIL. The API could not be reached, so there is no verdict.
+#: Gas City's Formula v2 check lane re-runs this without spending an attempt.
+EX_TEMPFAIL = 75
+#: Statuses that mean the API was not there to answer, not that it said no.
+_UNAVAILABLE = (502, 503, 504)
 
 
 class _AllHealthyHandler(BaseHTTPRequestHandler):
@@ -71,8 +77,23 @@ def _start_mock() -> Tuple[str, HTTPServer, threading.Thread]:
     return f"http://127.0.0.1:{port}/v0", server, thread
 
 
-def _bind_utilities(contract: Contract, openapi_path: Path) -> Contract:
-    spec = openapi_path.read_text(encoding="utf-8")
+class SourceUnavailableError(Exception):
+    """The OpenAPI document could not be fetched: no verdict is possible."""
+
+
+def _read_openapi(source: str) -> str:
+    """A file path, or an http(s) URL such as the API's own /openapi.json."""
+    if source.startswith(("http://", "https://")):
+        try:
+            with urllib.request.urlopen(source, timeout=30) as response:
+                return response.read().decode("utf-8")
+        except (OSError, ValueError) as e:
+            raise SourceUnavailableError(f"{source}: {e.__class__.__name__}") from e
+    return Path(source).read_text(encoding="utf-8")
+
+
+def _bind_utilities(contract: Contract, openapi: Any) -> Contract:
+    spec = _read_openapi(str(openapi))
     available = {u.id: u for u in OpenAPIImporter().import_spec(spec)}
     bound: List[Utility] = []
     missing: List[str] = []
@@ -84,130 +105,93 @@ def _bind_utilities(contract: Contract, openapi_path: Path) -> Contract:
             bound.append(resolved)
     if missing:
         raise SystemExit(f"PARSE=FAIL utilities not in OpenAPI: {', '.join(missing)}")
-    return Contract(
-        id=contract.id,
-        goals=list(contract.goals),
-        limits=list(contract.limits),
-        utilities=bound,
-        evidence_requirements=list(contract.evidence_requirements),
-    )
+    return contract.model_copy(update={"utilities": bound})
 
 
-def _services_world_state(body: Any) -> Dict[str, Any]:
-    if not isinstance(body, list):
-        return {"services": {"healthy": False, "listed": False, "items": body, "count": 0}}
-    healthy = all(isinstance(item, dict) and item.get("status") == "healthy" for item in body)
-    return {
-        "services": {
-            "healthy": healthy,
-            "listed": len(body) > 0,
-            "items": body,
-            "count": len(body),
-        }
-    }
+def _observed_state(contract: Contract) -> Callable[[str, Any], Dict[str, Any]]:
+    """World state from an observation: an object body is the state; any other
+    body is placed under the Utility's resource path (Monitoring.services.list
+    -> {"services": [...]}), so goals such as 'all services: status == healthy'
+    can read it."""
+    names = {u.id: u.name for u in contract.utilities}
+
+    def transform(utility_id: str, body: Any) -> Dict[str, Any]:
+        if isinstance(body, dict):
+            return body
+        resource = names.get(utility_id, utility_id).rsplit(".", 1)[0].split(".")
+        state: Dict[str, Any] = {resource[-1]: body}
+        for segment in reversed(resource[:-1]):
+            state = {segment: state}
+        return state
+
+    return transform
 
 
-def _evidence_pass(assertion: str, http_status: int, body: Any, world_state: Dict[str, Any]) -> bool:
-    lower = assertion.strip().lower()
-    if "response.status == 200" in lower:
-        return http_status == 200
-    if "response.schema valid" in lower:
-        return isinstance(body, list) and len(body) > 0 and all(isinstance(i, dict) for i in body)
-    if "services observed" in lower or "items observed" in lower:
-        return isinstance(body, list) and len(body) > 0
-    if "==" in assertion:
-        return GluLessRuntime.evaluate_goal(world_state, Goal(id="_ev", expression=assertion))
-    return http_status == 200 and bool(body)
-
-
-def prove(contract_path: Path, openapi_path: Path, base_url: Optional[str], use_mock: bool) -> int:
-    status = {
-        "PARSE": "FAIL",
-        "AUTHORIZE": "FAIL",
-        "HTTP_EXECUTION": "FAIL",
-        "GOAL_EVALUATION": "FAIL",
-    }
-
-    contract = _bind_utilities(parse_file(str(contract_path)), openapi_path)
-    status["PARSE"] = "PASS"
+def prove(
+    contract_path: Path,
+    openapi_path: Any,
+    base_url: Optional[str],
+    use_mock: bool,
+    inputs: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> int:
+    """Observe once and judge the Goals, through the runtime. Never mutates:
+    with max_steps=0 the runtime stops before proposing any action."""
+    try:
+        contract = _bind_utilities(parse_file(str(contract_path)), openapi_path)
+    except SourceUnavailableError as e:
+        print(f"PARSE=BLIND openapi unavailable: {e}")
+        return EX_TEMPFAIL
+    violations = validate.validate(contract)
+    if violations:
+        for v in violations:
+            print(f"PARSE=FAIL {v.code}: {v.message}")
+        return 1
     print("PARSE=PASS")
 
-    evaluator = LimitEvaluator(contract)
-    authorized: List[Utility] = []
-    for utility in contract.utilities:
-        decision = evaluator.evaluate(utility)
-        print(f"AUTHORIZE {utility.id} -> {decision.effect} ({decision.reason})")
-        if decision.effect == EFFECT_APPROVAL:
-            print("AUTHORIZE=FAIL waiting_for_approval")
-            return 1
-        if decision.effect != EFFECT_ALLOW:
-            print("AUTHORIZE=FAIL")
-            return 1
-        authorized.append(utility)
-    if not authorized:
-        print("AUTHORIZE=FAIL no utilities permitted")
+    server = None
+    if use_mock or not base_url:
+        base_url, server, _ = _start_mock()
+        print(f"MOCK_BASE_URL={base_url}")
+    try:
+        runtime = GluLessRuntime(contract, run_id=f"prove-{uuid4().hex[:8]}")
+        result = runtime.execute_contract(
+            {},
+            server_url=base_url,
+            utility_inputs=inputs or {},
+            response_transformer=_observed_state(contract),
+            max_steps=0,
+        )
+    finally:
+        if server is not None:
+            server.shutdown()
+
+    for decision in result.limit_decisions:
+        print(f"AUTHORIZE {decision['utility']} -> {decision['effect']} ({decision['reason']})")
+    if result.status in ("blocked", "waiting_for_approval"):
+        print(f"AUTHORIZE=FAIL {result.status}: {result.failure or result.goal.get('details')}")
         return 1
-    status["AUTHORIZE"] = "PASS"
     print("AUTHORIZE=PASS")
 
-    server = None
-    thread = None
-    if use_mock or not base_url:
-        base_url, server, thread = _start_mock()
-        print(f"MOCK_BASE_URL={base_url}")
+    call = result.invocations[-1] if result.invocations else None
+    status_code = int(call.get("status_code") or 0) if call else 0
+    if call is None or status_code == 0 or status_code in _UNAVAILABLE:
+        print(f"HTTP_EXECUTION=BLIND status={status_code} error={result.failure}")
+        return EX_TEMPFAIL
+    print(f"HTTP_EXECUTION={'PASS' if status_code < 400 else 'FAIL'} method={call['method']} path={call['path']} status={status_code}")
+    if "response_valid" in call:
+        print(f"RESPONSE_VALIDATION={'PASS' if call['response_valid'] else 'FAIL'} matched={call.get('response_matched')}")
+    for ev in result.evidence:
+        if ev.kind == "evidence_check":
+            for req in ev.claim["requirements"]:
+                print(f"EVIDENCE {req['id']} {'PASS' if req['passed'] else 'FAIL'} ({req['assertion']})")
 
-    assert base_url is not None
-    resolver = UtilityResolver(base_url)
-    reads = [u for u in authorized if u.type == UtilityType.READ]
-    if not reads:
-        print("HTTP_EXECUTION=FAIL no READ utility authorized")
+    if result.status != "satisfied":
+        print(f"GOAL_EVALUATION=FAIL {result.failure} world_state={json.dumps(result.final_state, sort_keys=True)}")
         return 1
-
-    utility = reads[0]
-    binding = resolver.resolve(utility)
-    result = binding.execute({})
-    http_status = int(result.get("status_code") or 0)
-    body = result.get("body")
-    err = result.get("error")
-    if err or not (200 <= http_status < 300):
-        print(f"HTTP_EXECUTION=FAIL status={http_status} error={err}")
-        if server is not None:
-            server.shutdown()
-        return 1
-    status["HTTP_EXECUTION"] = "PASS"
-    print(f"HTTP_EXECUTION=PASS method={binding.method} path={binding.path} status={http_status}")
-
-    world_state = _services_world_state(body)
-    goals_ok = all(GluLessRuntime.evaluate_goal(world_state, goal) for goal in contract.goals)
-    evidence_ok = True
-    for req in contract.evidence_requirements:
-        passed = _evidence_pass(req.assertion, http_status, body, world_state)
-        print(f"EVIDENCE {req.id} {'PASS' if passed else 'FAIL'} ({req.assertion})")
-        evidence_ok = evidence_ok and passed
-        EvidenceBuilder.build(
-            kind="state_observation" if passed else "verification_failure",
-            claim={"assertion": req.assertion, "passed": passed, "http_status": http_status},
-            source_utility=utility.id,
-            run_id=f"cli-{uuid4().hex[:8]}",
-            contract_id=contract.id,
-        )
-
-    if not goals_ok or not evidence_ok:
-        print(f"GOAL_EVALUATION=FAIL world_state={json.dumps(world_state, sort_keys=True)}")
-        if server is not None:
-            server.shutdown()
-        return 1
-
-    status["GOAL_EVALUATION"] = "PASS"
     print("GOAL_EVALUATION=PASS")
     print("PROVEN=YES")
-    print(f"CONTRACT={contract.id}")
-    print(f"WORLD_STATE={json.dumps(world_state, sort_keys=True)}")
-
-    if server is not None:
-        server.shutdown()
-        if thread is not None:
-            thread.join(timeout=2)
+    print(f"CONTRACT={result.contract_ref}")
+    print(f"WORLD_STATE={json.dumps(result.final_state, sort_keys=True)}")
     return 0
 
 
@@ -224,12 +208,17 @@ def _build_parser() -> argparse.ArgumentParser:
     prove_p.add_argument(
         "--openapi",
         default=os.environ.get(ENV_OPENAPI, ""),
-        help=f"Path to OpenAPI YAML (or ${ENV_OPENAPI})",
+        help=f"Path or http(s) URL of the OpenAPI document (or ${ENV_OPENAPI})",
     )
     prove_p.add_argument(
         "--base-url",
         default=os.environ.get(ENV_BASE_URL, ""),
         help=f"API base URL including version prefix (or ${ENV_BASE_URL})",
+    )
+    prove_p.add_argument(
+        "--inputs",
+        default=os.environ.get(ENV_INPUTS, ""),
+        help=f'JSON object of Utility inputs, {{"<utility id>": {{"<param>": value}}}} (or ${ENV_INPUTS})',
     )
     prove_p.add_argument(
         "--mock",
@@ -249,15 +238,24 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"missing --openapi or ${ENV_OPENAPI}", file=sys.stderr)
             return 2
         contract_path = Path(args.contract).expanduser().resolve()
-        openapi_path = Path(args.openapi).expanduser().resolve()
+        openapi_path: Any = args.openapi
         if not contract_path.is_file():
             print(f"contract not found: {contract_path}", file=sys.stderr)
             return 2
-        if not openapi_path.is_file():
-            print(f"openapi not found: {openapi_path}", file=sys.stderr)
+        if not openapi_path.startswith(("http://", "https://")):
+            openapi_path = Path(openapi_path).expanduser().resolve()
+            if not openapi_path.is_file():
+                print(f"openapi not found: {openapi_path}", file=sys.stderr)
+                return 2
+        try:
+            inputs = json.loads(args.inputs) if args.inputs.strip() else {}
+        except ValueError:
+            inputs = None
+        if not isinstance(inputs, dict) or not all(isinstance(v, dict) for v in inputs.values()):
+            print('--inputs must be a JSON object of {"<utility id>": {...}}', file=sys.stderr)
             return 2
         base_url = args.base_url.strip() or None
-        return prove(contract_path, openapi_path, base_url, use_mock=bool(args.mock) or base_url is None)
+        return prove(contract_path, openapi_path, base_url, use_mock=bool(args.mock) or base_url is None, inputs=inputs)
     return 2
 
 

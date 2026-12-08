@@ -1,0 +1,16 @@
+goal ServicesHealthy {
+    target:
+        all services: status == healthy
+
+    limits:
+        deny *
+        allow Monitoring.services.list
+
+    utilities:
+        Monitoring.services.list
+
+    evidence:
+        response.status == 200
+        response.schema valid
+        exists services
+}

@@ -44,7 +44,7 @@ class MonitoringStatefulHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"status": "nudged"}).encode("utf-8"))
+            self.wfile.write(json.dumps({"status": "nudged", "sessionId": "3f1c2a8e-0000-4000-8000-000000000001"}).encode("utf-8"))
         else:
             self.send_response(404)
             self.end_headers()
@@ -199,7 +199,7 @@ def test_http_success_does_not_satisfy_goal(mock_api_server, monitoring_utilitie
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"status": "nudged"}).encode("utf-8"))
+            self.wfile.write(json.dumps({"status": "nudged", "sessionId": "3f1c2a8e-0000-4000-8000-000000000001"}).encode("utf-8"))
 
         def log_message(self, format, *args):
             pass

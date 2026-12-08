@@ -15,17 +15,23 @@ dependencies = [
     "ag-ui-protocol>=0.1.22",
     "pydantic>=2.0.0",
     "lark>=1.2.0",
+    # Response validation against transport.responses (OpenAPI 3.1 = JSON Schema 2020-12).
+    "jsonschema>=4.18.0",
 ]
 
 [project.scripts]
 gluless = "gluless.cli:main"
 
 [project.optional-dependencies]
+# Executes imported MCP tools over Streamable HTTP with the upstream MCP SDK.
+mcp = ["mcp>=2.0"]
+# Sends imported A2A skills over JSON-RPC with the upstream A2A SDK.
+a2a = ["a2a-sdk>=1.0"]
 dev = [
     "pytest>=8.0.0",
-    # Validates api/contract.schema.json the way a non-Python consumer would.
-    "jsonschema>=4.0.0",
     "ruff>=0.5.0",
+    "mcp>=2.0",
+    "a2a-sdk[http-server]>=1.0",
 ]
 
 [tool.setuptools.packages.find]

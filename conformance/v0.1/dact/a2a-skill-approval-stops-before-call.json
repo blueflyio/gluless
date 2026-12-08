@@ -1,0 +1,138 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny *",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "allow read",
+        "id": "l1"
+      },
+      {
+        "action_pattern": "require approval for infrastructure",
+        "id": "l2"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "Cut a release via an A2A agent skill.",
+        "id": "Release.skills.cut_release",
+        "name": "skills.cut_release",
+        "namespace": "Release",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "infrastructure",
+        "transport": {
+          "method": "message/send",
+          "path": "cut-release",
+          "responses": {
+            "default": null
+          },
+          "servers": [
+            "https://agents.example/a2a/release"
+          ],
+          "type": "a2a"
+        },
+        "type": "mutation"
+      }
+    ]
+  },
+  "description": "An A2A skill under the same Limit set: 'require approval for infrastructure' stops the run before anything is sent for it.",
+  "expect": {
+    "calls": [
+      "GET /service"
+    ],
+    "status": "waiting_for_approval"
+  },
+  "name": "a2a-skill-approval-stops-before-call",
+  "routes": {
+    "DELETE /service": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    },
+    "GET /secrets": {
+      "respond": {
+        "token": "redacted"
+      }
+    },
+    "GET /service": {
+      "respond": "world"
+    },
+    "POST /service/purge": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    },
+    "POST /service/restart": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    }
+  },
+  "world": {
+    "service": {
+      "status": "down"
+    }
+  }
+}

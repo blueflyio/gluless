@@ -1,0 +1,27 @@
+{
+  "protocolVersion": "0.3.0",
+  "name": "Release Agent",
+  "description": "Cuts and reports releases.",
+  "url": "https://agents.example/a2a/release",
+  "preferredTransport": "JSONRPC",
+  "version": "2.1.0",
+  "capabilities": {
+    "streaming": false,
+    "extensions": [
+      {
+        "uri": "https://gluless.dev/a2a/utility/v0.1",
+        "description": "GluLess side-effect and cost declarations",
+        "params": {"skills": {"release-status": {"side_effects": "read", "cost": 1}, "cut-release": {"side_effects": "infrastructure", "cost": 5}}}
+      }
+    ]
+  },
+  "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}},
+  "security": [{"bearer": []}],
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["application/json"],
+  "skills": [
+    {"id": "release-status", "name": "Release status", "description": "Report the latest release.", "tags": ["release"]},
+    {"id": "cut-release", "name": "Cut release", "description": "Tag and publish a release.", "tags": ["release"], "security": [{"bearer": ["release:write"]}]},
+    {"id": "summarize", "name": "Summarize", "description": "Summarize a changelog.", "tags": ["text"]}
+  ]
+}

@@ -48,17 +48,17 @@ What governs execution. Capability availability does not imply permission.
 
 Evaluation is **declaration order, last match wins**. Selectors are exact (no substring matching): `*`, `Work.*`, a full utility id, a bare final segment, a side-effect class, or a utility type.
 
-`require approval for <selector>` stops with `waiting_for_approval`. **Resume after approval is not implemented yet.**
+`require approval for <selector>` stops with `waiting_for_approval` and reports the pending action's digest. `GluLessRuntime.resume` continues only with an Approval bound to that exact contract digest and action, once.
 
 Utilities with side effect `unknown` are denied unless a Limit names them.
 
 ### Utilities
 
-Stable capability ids (OpenAPI operations today; MCP / A2A planned). Contracts name ids; the runtime binds transport.
+Stable capability ids from OpenAPI operations, MCP tools (`<Ns>.tools.<tool>`, annotations untrusted by default) and A2A agent skills (`<Ns>.skills.<skill>`, unknown effect unless declared). One Limit set governs all of them. Contracts name ids; the runtime binds transport, and executes all three: OpenAPI over HTTP, MCP tools over Streamable HTTP (`gluless[mcp]`) and A2A skills over JSON-RPC (`gluless[a2a]`).
 
 ### Example
 
-[`pack/contracts/services-healthy.glu`](pack/contracts/services-healthy.glu):
+[`pack/assets/contracts/services-healthy.glu`](pack/assets/contracts/services-healthy.glu):
 
 ```glu
 goal ServicesHealthy {
@@ -86,11 +86,11 @@ Intent → .glu / IR → Runtime
   RESOLVE   OpenAPI → UtilityRegistry / bind declared ids
   FILTER    Goal-relevant candidates
   AUTHORIZE Limits (last match wins)
-  EXECUTE   Permitted Utilities (MVP: HTTP/OpenAPI only)
+  EXECUTE   Permitted Utilities (OpenAPI over HTTP, MCP tools/call, A2A SendMessage)
   VERIFY    Evidence + goal predicate → Result
 ```
 
-Shipped EXECUTE is HTTP via the OpenAPI importer. MCP and A2A adapters are not shipped.
+Shipped EXECUTE: OpenAPI over HTTP, and MCP `tools/call` over Streamable HTTP through the upstream MCP SDK, and A2A `SendMessage` (v1.0, or `message/send` for v0.3 agents) through the upstream A2A SDK. MCP and A2A calls go only to the server their source declared, with that server's own headers. A2A names the skill through the GluLess A2A extension (`metadata[<extension uri>].skill`).
 
 Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 
@@ -103,14 +103,16 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | `.glu` parser → `models.py` IR | **Done** (syntax only; no semantic validator) |
 | Canonical IR schema (`api/contract.schema.json`, generated from `models.py`) | **Done** |
 | OpenAPI Utility importer | **Done** |
+| MCP Utility importer (`tools/list`) | **Done** (import, Limits and execution over Streamable HTTP) |
+| A2A Utility importer (Agent Card) | **Done** (import, Limits and execution over JSON-RPC, v1.0 and v0.3) |
 | Limits evaluator (last match wins) | **Done** |
 | HTTP executor + SHA-256 evidence digests | **Done** |
-| CLI `gluless prove` + pack `scripts/gluless-check` | **Done** |
+| CLI `gluless prove` + pack check `assets/scripts/checks/gluless-check` | **Done** |
 | Pack + Formula `gluless-prove` | **Done** |
 | Vertical: `ServicesHealthy` (mock + pytest) | **Done** (Phase 2) |
 | GitLab Goal / OpenAPI utility projection | **Blocked** (Phase 3) |
 
-Honest gaps: MCP/A2A adapters, approval resume, real JSON Schema validation for `response.schema valid`, planner beyond first READ/MUTATION.
+Honest gaps: planner beyond first READ/MUTATION.
 
 ---
 
@@ -129,11 +131,11 @@ cd sdk/python && python3 -m pip install -e '.[dev]'
 cd ../..
 
 python3 -m gluless prove \
-  --contract pack/contracts/services-healthy.glu \
+  --contract pack/assets/contracts/services-healthy.glu \
   --openapi api/openapi.yaml \
   --mock
 
-./pack/scripts/gluless-check
+./pack/assets/scripts/checks/gluless-check
 cd sdk/python && python3 -m pytest
 ```
 
@@ -142,13 +144,10 @@ cd sdk/python && python3 -m pytest
 - `--mock` / empty `--base-url` → ephemeral all-healthy Monitoring mock.
 - Live API: `GLULESS_BASE_URL` / `--base-url`.
 
-Pack check env (argv/env only — never interpolate untrusted formula vars into `sh -c`):
-
-```text
-GLULESS_CONTRACT   path to .glu   (default: pack/contracts/services-healthy.glu)
-GLULESS_OPENAPI    path to OpenAPI YAML (default: api/openapi.yaml)
-GLULESS_BASE_URL   optional API base; unset → ephemeral mock
-```
+Pack check inputs: under Gas City, the formula vars `contract`, `openapi` and
+`base_url`, read from the judged bead's metadata; outside it, `GLULESS_CONTRACT`,
+`GLULESS_OPENAPI` and `GLULESS_BASE_URL`. Always argv, never `sh -c`. Defaults:
+`pack/assets/contracts/services-healthy.glu`, `api/openapi.yaml`, ephemeral mock.
 
 ---
 
@@ -157,10 +156,10 @@ GLULESS_BASE_URL   optional API base; unset → ephemeral mock
 ```text
 pack/
   pack.toml
-  formulas/gluless-prove.toml   Formula v2 + [steps.check] exec
-  contracts/*.glu
-  scripts/gluless-check
-  examples/validation-city
+  formulas/gluless-prove.toml           Formula v2 + [steps.check] exec
+  assets/scripts/checks/gluless-check   check entrypoint
+  assets/contracts/*.glu
+  assets/prompts/prove.md
 ```
 
 - Import the pack. **Do not** add `[[gluless]]` to `city.toml`.

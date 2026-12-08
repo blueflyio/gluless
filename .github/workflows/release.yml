@@ -1,0 +1,91 @@
+# GluLess release flow (GitHub Actions). Upstream actions only.
+#
+#   feature branch -> PR -> release/v0.1.x   push runs verify, then tags v<version>-dev.<run>
+#   release/v0.1.x -> PR -> main              push runs verify, then tags v<version>-rc.<run>
+#                                             and publishes a GitHub pre-release
+#   "Stamp release" (workflow_dispatch on main) tags v<version> at main and
+#                                             publishes the final release
+#
+# <version> is project.version in sdk/python/pyproject.toml. <run> is this
+# workflow's run number: monotonic, shared by dev and rc tags, not consecutive.
+
+name: release
+
+on:
+  push:
+    branches: [main, "release/v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/verify.yml
+
+  dev-tag:
+    needs: verify
+    if: startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        uses: SebRollen/toml-action@v1.2.0
+        with:
+          file: sdk/python/pyproject.toml
+          field: project.version
+      - uses: rickstaa/action-create-tag@v1
+        with:
+          tag: v${{ steps.version.outputs.value }}-dev.${{ github.run_number }}
+          commit_sha: ${{ github.sha }}
+          message: GluLess v${{ steps.version.outputs.value }} dev build ${{ github.run_number }}
+
+  pre-release:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        uses: SebRollen/toml-action@v1.2.0
+        with:
+          file: sdk/python/pyproject.toml
+          field: project.version
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ steps.version.outputs.value }}-rc.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GluLess v${{ steps.version.outputs.value }}-rc.${{ github.run_number }}
+          prerelease: true
+          generate_release_notes: true
+
+  stamp-release:
+    name: Stamp release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        uses: SebRollen/toml-action@v1.2.0
+        with:
+          file: sdk/python/pyproject.toml
+          field: project.version
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ steps.version.outputs.value }}
+          target_commitish: ${{ github.sha }}
+          name: GluLess v${{ steps.version.outputs.value }}
+          prerelease: false
+          make_latest: "true"
+          generate_release_notes: true

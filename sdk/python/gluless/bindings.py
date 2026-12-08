@@ -89,6 +89,12 @@ def _parse_body(raw: bytes) -> Any:
         return text
 
 
+#: Transport families this resolver can execute. `openapi` runs over the HTTP
+#: binding here; `mcp` runs through the upstream MCP SDK (gluless.mcp_binding) and
+#: `a2a` through the upstream A2A SDK (gluless.a2a_binding).
+EXECUTABLE_TRANSPORTS = ("openapi", "mcp", "a2a")
+
+
 class UtilityResolver:
     """
     Resolves a semantic Utility to an ExecutableBinding.
@@ -96,8 +102,10 @@ class UtilityResolver:
     server_url: full base URL including any path prefix (http://host:8000/v0).
                 If omitted, the first server declared by the Utility's source
                 document is used.
-    headers:    static headers to send on every request (auth tokens sourced by
+    headers:    static headers to send on every HTTP request (auth tokens sourced by
                 the caller from an external secret provider, e.g. 1Password).
+    server_headers: headers keyed by the exact server URL a non-HTTP Utility
+                declares (an MCP server or an A2A agent). Sent to that server only.
     """
 
     def __init__(
@@ -105,13 +113,27 @@ class UtilityResolver:
         server_url: Optional[str] = None,
         headers: Optional[Dict[str, str]] = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        server_headers: Optional[Dict[str, Dict[str, str]]] = None,
     ):
         self.server_url = server_url.rstrip("/") if server_url else None
         self.headers = dict(headers or {})
+        self.server_headers = {k: dict(v) for k, v in (server_headers or {}).items()}
         self.timeout = timeout
 
-    def resolve(self, utility: Utility) -> ExecutableBinding:
+    def resolve(self, utility: Utility) -> Any:
         t = utility.transport
+        if t.type not in EXECUTABLE_TRANSPORTS:
+            # Imported but not executable here: refuse before any I/O rather than
+            # send an unknown method over HTTP.
+            raise ValueError(f"No executable binding for transport '{t.type}' (utility {utility.id})")
+        if t.type == "mcp":
+            from gluless.mcp_binding import resolve_mcp
+
+            return resolve_mcp(utility, self.server_headers, self.timeout)
+        if t.type == "a2a":
+            from gluless.a2a_binding import resolve_a2a
+
+            return resolve_a2a(utility, self.server_headers, self.timeout)
         server = self.server_url or (t.servers[0] if t.servers else None)
         if not server:
             raise ValueError(f"No server URL for utility {utility.id}: pass server_url or declare servers in the source")

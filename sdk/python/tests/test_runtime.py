@@ -22,11 +22,23 @@ def test_runtime_success_execution():
         transport=UtilityTransport(type="openapi", method="POST", path="/update")
     )
 
+    # Completion is judged on re-observed state, never on the mutation's own
+    # report, so the contract needs an observation utility.
+    observe = Utility(
+        id="deployment.read",
+        name="read",
+        namespace="deployment",
+        description="Reads deployment state",
+        type=UtilityType.READ,
+        side_effects=SideEffectType.READ,
+        transport=UtilityTransport(type="openapi", method="GET", path="/deployment"),
+    )
+
     contract = Contract(
         id="contract-1",
         goals=[goal],
         limits=[Limit(id="permit-update", action_pattern="allow deployment.update")],
-        utilities=[utility]
+        utilities=[observe, utility]
     )
 
     emitted_events: list[BaseEvent] = []

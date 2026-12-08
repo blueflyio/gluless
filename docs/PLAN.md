@@ -2,31 +2,78 @@
 
 Product thesis (one place): [README.md](../README.md). This file is the phased plan only.
 
-## Done
+## Done before the Dec 7 plan
 
 | Phase | Slice | Acceptance (observable) |
 |-------|--------|-------------------------|
 | **0** | Language + IR parser | `parse` / `parse_file` turns `.glu` Goal/Limits into `models.py` IR; pytest green |
 | **1** | OpenAPI → Utilities + Limits + HTTP prove | `python -m gluless prove … --mock` prints stage PASSes and can reach `PROVEN=YES` on the Monitoring fixture |
-| **2** | Pack + Formula + vertical `ServicesHealthy` | Pack importable; Formula `gluless-prove` `[steps.check]` runs `scripts/gluless-check`; `ServicesHealthy` contract proves under mock; suite green |
+| **2** | Pack + Formula + vertical `ServicesHealthy` | Pack importable; Formula `gluless-prove` `[steps.check]` runs the pack check; `ServicesHealthy` contract proves under mock; suite green |
 | **2.1** | Canonical IR schema | `api/contract.schema.json` generated from `gluless/models.py`; `python -m gluless.schema --check` clean; `api/openapi.yaml` imports → IR → JSON → IR unchanged |
 
 README curation (ship-accurate entry) is also done.
 
-## Next
+## Phases and gates (plan: "The Agent-Native Language", Dec 7 2026)
 
-| Phase | Slice | Acceptance | Status |
-|-------|--------|------------|--------|
-| **3** | GitLab Goal | A `.glu` Goal against GitLab-shaped Utilities (e.g. merge-request or project read), Limits-enforced, `gluless prove` → `PROVEN=YES` against mock or live OpenAPI projection | **BLOCKED** |
+| Phase | Gate | Acceptance | Status |
+|-------|------|------------|--------|
+| **0** | G0 | IR v0.1 frozen as the public contract, evidence policy type, conformance suite v0.1 (SACT/DACT) green, `v0.1.0` tagged | Done on `release/v0.1.x` (#15, #17). Final `v0.1.0` is cut by the Stamp release button on `main` |
+| **1** | G1 | Response validation, evidence policy evaluation, approval resume bound to the contract digest, budgets as Limits, goal language; vertical slice green against the pinned Gas City Supervisor API subset with an approval round-trip | Done on `release/v0.1.x` (#15, #16, #18) |
+| 2 | G2 | Production run in Factory via `pack/formulas/gluless-prove` | Repo side done (#24 and the prover PR): native pack, formula, check, supervisor contract. The live Factory run is the server agent handoff below |
+| 3 | G3 | OpenAPI, MCP and A2A Utilities under one Limit set | Import side done (#23, #25): one Limit set decides across all three. MCP and A2A execution bindings done: all three families execute under one Limit set. Met in repo |
+| 4 | G4 | A second runtime passes conformance v0.1 | Not started |
 
-**Blocker (Phase 3):** no GitLab OpenAPI utility projection in-repo (no annotated OpenAPI / importer surface for GitLab operations). Do not paper over with shell/`glab` glue — that violates the product thesis. Unblock when an OpenAPI (or later MCP) Utility surface for the chosen GitLab operations exists and is imported like Monitoring.
+Rules that hold across phases: the planner stays trivial; no new transport,
+policy engine, scheduler or secrets system; reuse upstream before writing new.
+Kill criterion: if MCP or A2A ship the same semantics before G3, move upstream.
 
-## Later (not scheduled until Phase 3 unblocks or explicitly prioritized)
+Release flow: see [RELEASING.md](RELEASING.md).
 
-- MCP and A2A Utility adapters
-- Approval **resume** after `waiting_for_approval`
-- Real response JSON Schema validation (today `response.schema valid` is a coarse heuristic)
-- Planner beyond “first READ / first MUTATION”
+## Beads
+
+Filed in the hq store with `parent=blu-chf` metadata. The G0 and G1 beads are
+closed. Open:
+
+| Bead | Work | Owner | Gate | Delivered by |
+|------|------|-------|------|--------------|
+| hq-a2ps3 | Release flow, closes after `v0.1.0` is stamped | refinery | G0 | #17, then Stamp release |
+| hq-ja9f4 | MCP Utility importer | foundry | G3 | #23 |
+| hq-8gk6r | A2A Utility importer | foundry | G3 | #25 |
+| hq-5sfao | G2 Factory run via `gluless-prove` | refinery | G2 | #24, the prover PR, then the run below |
+
+## G2 Factory run (server agent handoff)
+
+This thread cannot reach the Factory host, so a server agent with access runs
+it. Native Gas City only: no scripts, no host edits outside the deploy.
+
+1. Import the pack in the Factory city through a repo MR and its CI deploy:
+   `[imports.gluless] source = "https://github.com/blueflyio/gluless/tree/<tag>/pack"`,
+   with `<tag>` the newest `v0.1.0-dev.N` on `release/v0.1.x` (or `v0.1.0` once stamped).
+2. In the same deploy, install `gluless` (from `sdk/python` at that tag) for the
+   `python3` found on `/usr/local/bin:/usr/bin:/bin`, the PATH the check lane gets.
+3. Confirm the formula resolves: `gc formula show gluless-prove --json` lists the
+   `gc.check_path` under the imported pack's `assets/scripts/checks/gluless-check`.
+4. Sling it at the supervisor (read only, no action is ever proposed):
+
+   ```bash
+   gc sling <agent> gluless-prove --formula \
+     --var contract=<pack>/assets/contracts/supervisor-healthy.glu \
+     --var openapi=http://<supervisor>/openapi.json \
+     --var base_url=http://<supervisor>
+   ```
+
+5. Read the outcome on the step's iteration bead:
+   - check exit 0: `PROVEN=YES`, the supervisor reports `status == ok` with at least one city running. G2 is met; attach the check output to hq-5sfao and close it.
+   - exit 1: the run completed and the goal or evidence failed. Fix the world, not the contract.
+   - exit 75: infrastructure (supervisor or OpenAPI unreachable, `bd` unavailable). It does not spend an attempt; retry once the host is up.
+   - exit 2: a missing input or `gluless` not importable for that `python3`. Fix step 2.
+
+Owner: refinery. Bead: hq-5sfao.
+
+## Later
+
+- GitLab Goal: blocked until a GitLab OpenAPI (or MCP) Utility surface exists in-repo; no shell or `glab` glue.
+- Planner beyond "first READ / first MUTATION" stays out until a gate needs it.
 
 ## Out of scope
 
@@ -39,11 +86,16 @@ README curation (ship-accurate entry) is also done.
 
 ```bash
 python3 -m gluless prove \
-  --contract pack/contracts/services-healthy.glu \
+  --contract pack/assets/contracts/services-healthy.glu \
   --openapi api/openapi.yaml \
   --mock
 
-./pack/scripts/gluless-check
+python3 -m gluless prove \
+  --contract pack/assets/contracts/supervisor-healthy.glu \
+  --openapi http://<supervisor>/openapi.json \
+  --base-url http://<supervisor>
+
+./pack/assets/scripts/checks/gluless-check
 cd sdk/python && python3 -m pytest
 ```
 

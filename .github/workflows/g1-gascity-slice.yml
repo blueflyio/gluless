@@ -1,0 +1,57 @@
+# G1 vertical slice: a GluLess contract against the Gas City Supervisor API
+# handlers at the pinned upstream commit. See conformance/harness/gascity.
+
+name: g1-gascity-slice
+
+on:
+  pull_request:
+    paths:
+      - "sdk/python/**"
+      - "conformance/**"
+      - ".github/workflows/g1-gascity-slice.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  slice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GASCITY_COMMIT: 02e058598391329b7927405351ff62af89c44feb
+      GLULESS_HOME: ${{ github.workspace }}/.gluless-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: gastownhall/gascity
+          ref: ${{ env.GASCITY_COMMIT }}
+          path: gascity
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gascity/go.mod
+          cache-dependency-path: gascity/go.sum
+      - name: Install ICU (gascity build dependency)
+        run: sudo apt-get update -q && sudo apt-get install -y -q libicu-dev
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install GluLess
+        working-directory: sdk/python
+        run: pip install -q -e ".[dev]"
+      - name: Start Gas City supervisor API harness
+        run: |
+          cp conformance/harness/gascity/gluless_slice_test.go gascity/internal/api/
+          cd gascity
+          GLULESS_SLICE_ADDR=$RUNNER_TEMP/slice.addr GLULESS_SLICE_STOP=$RUNNER_TEMP/slice.stop \
+            nohup go test ./internal/api -run TestGlulessSliceServe -count=1 -timeout 25m > $RUNNER_TEMP/slice.log 2>&1 &
+          for i in $(seq 1 240); do [ -s $RUNNER_TEMP/slice.addr ] && break; sleep 5; done
+          test -s $RUNNER_TEMP/slice.addr || { tail -50 $RUNNER_TEMP/slice.log; exit 1; }
+          echo "GLULESS_GASCITY_SLICE=$(cat $RUNNER_TEMP/slice.addr)" >> "$GITHUB_ENV"
+      - name: G1 slice
+        working-directory: sdk/python
+        run: pytest -q -rs tests/test_gascity_slice.py -p no:cacheprovider
+      - name: Stop harness
+        if: always()
+        run: touch $RUNNER_TEMP/slice.stop
