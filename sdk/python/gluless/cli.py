@@ -85,7 +85,7 @@ def _read_openapi(source: str) -> str:
     """A file path, or an http(s) URL such as the API's own /openapi.json."""
     if source.startswith(("http://", "https://")):
         try:
-            with urllib.request.urlopen(source, timeout=30) as response:
+            with urllib.request.urlopen(source, timeout=30) as response:  # noqa: S310 (http(s) checked above)
                 return response.read().decode("utf-8")
         except (OSError, ValueError) as e:
             raise SourceUnavailableError(f"{source}: {e.__class__.__name__}") from e

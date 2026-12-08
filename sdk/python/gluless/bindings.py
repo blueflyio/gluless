@@ -34,6 +34,8 @@ class ExecutableBinding:
         path_names = {p["name"] for p in self.parameters if p.get("in") == "path"}
         query_names = {p["name"] for p in self.parameters if p.get("in") == "query"}
 
+        if urllib.parse.urlsplit(self.server).scheme not in ("http", "https"):
+            raise ValueError(f"Refused server {self.server!r}: only http and https are executed")
         missing = [n for n in path_names if n not in inputs]
         if missing:
             raise ValueError(f"Missing path parameter(s) {missing} for {self.method} {self.path}")
@@ -59,7 +61,7 @@ class ExecutableBinding:
             else:
                 payload = {k: v for k, v in inputs.items() if k not in path_names and k not in query_names}
             data = json.dumps(payload).encode("utf-8")
-        return urllib.request.Request(url, data=data, headers=headers, method=self.method.upper())
+        return urllib.request.Request(url, data=data, headers=headers, method=self.method.upper())  # noqa: S310
 
     def execute(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
         try:
@@ -67,7 +69,8 @@ class ExecutableBinding:
         except ValueError as e:
             return {"status_code": 0, "body": {}, "error": str(e)}
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as response:
+            # Scheme checked in build_request: only http and https are opened.
+            with urllib.request.urlopen(req, timeout=self.timeout) as response:  # noqa: S310
                 return {"status_code": response.status, "body": _parse_body(response.read())}
         except urllib.error.HTTPError as e:
             return {"status_code": e.code, "body": _parse_body(e.read()), "error": f"HTTP {e.code}: {e.reason}"}
