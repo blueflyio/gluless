@@ -1,0 +1,35 @@
+# GluLess code scanning (GitHub CodeQL). Upstream actions only.
+#
+# Uploads SARIF to the repository's code scanning alerts for every pull
+# request and every push to main and release/v*. Python is the SDK and
+# runtime; actions covers the workflows themselves.
+
+name: codeql
+
+on:
+  pull_request:
+  push:
+    branches: [main, "release/v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, actions]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:${{ matrix.language }}

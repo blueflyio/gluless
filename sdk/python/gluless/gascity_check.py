@@ -51,7 +51,9 @@ class InfrastructureError(Exception):
 def bead_inputs(bead_id: str, bd: str = "bd") -> Dict[str, str]:
     """Read the gluless.* metadata of one bead with `bd show <id> --json`."""
     try:
-        proc = subprocess.run([bd, "show", bead_id, "--json"], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(  # noqa: S603 (argv list, no shell)
+            [bd, "show", bead_id, "--json"], capture_output=True, text=True, timeout=30
+        )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise InfrastructureError(f"bd show {bead_id}: {e.__class__.__name__}") from e
     if proc.returncode != 0:

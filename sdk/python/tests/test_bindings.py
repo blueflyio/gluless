@@ -29,6 +29,15 @@ def test_missing_path_param_is_a_typed_error_not_a_request():
     assert res["status_code"] == 0 and "Missing path parameter" in res["error"]
 
 
+def test_only_http_and_https_servers_are_executed(tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("do-not-read")
+    for server in (f"file://{tmp_path}", "ftp://api.test/v0", "data:,x"):
+        res = _binding(server=server, path="/secret.txt", method="GET", parameters=[]).execute({})
+        assert res["status_code"] == 0 and "only http and https" in res["error"]
+        assert "do-not-read" not in json.dumps(res)
+
+
 def test_headers_are_sent_but_never_recorded():
     req = _binding().build_request({"id": "s1"})
     assert req.get_header("X-api-token") == "secret-value"
