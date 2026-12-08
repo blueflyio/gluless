@@ -22,19 +22,19 @@ jobs:
       GASCITY_COMMIT: 02e058598391329b7927405351ff62af89c44feb
       GLULESS_HOME: ${{ github.workspace }}/.gluless-ci
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           repository: gastownhall/gascity
           ref: ${{ env.GASCITY_COMMIT }}
           path: gascity
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: gascity/go.mod
           cache-dependency-path: gascity/go.sum
       - name: Install ICU (gascity build dependency)
         run: sudo apt-get update -q && sudo apt-get install -y -q libicu-dev
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install GluLess
