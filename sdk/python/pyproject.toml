@@ -23,9 +23,12 @@ dependencies = [
 gluless = "gluless.cli:main"
 
 [project.optional-dependencies]
+# Executes imported MCP tools over Streamable HTTP with the upstream MCP SDK.
+mcp = ["mcp>=2.0"]
 dev = [
     "pytest>=8.0.0",
     "ruff>=0.5.0",
+    "mcp>=2.0",
 ]
 
 [tool.setuptools.packages.find]

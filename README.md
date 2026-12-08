@@ -54,7 +54,7 @@ Utilities with side effect `unknown` are denied unless a Limit names them.
 
 ### Utilities
 
-Stable capability ids from OpenAPI operations, MCP tools (`<Ns>.tools.<tool>`, annotations untrusted by default) and A2A agent skills (`<Ns>.skills.<skill>`, unknown effect unless declared). One Limit set governs all of them. Contracts name ids; the runtime binds transport, and executes OpenAPI over HTTP today.
+Stable capability ids from OpenAPI operations, MCP tools (`<Ns>.tools.<tool>`, annotations untrusted by default) and A2A agent skills (`<Ns>.skills.<skill>`, unknown effect unless declared). One Limit set governs all of them. Contracts name ids; the runtime binds transport, and executes OpenAPI over HTTP and MCP tools over Streamable HTTP (`pip install gluless[mcp]`) today.
 
 ### Example
 
@@ -86,11 +86,11 @@ Intent → .glu / IR → Runtime
   RESOLVE   OpenAPI → UtilityRegistry / bind declared ids
   FILTER    Goal-relevant candidates
   AUTHORIZE Limits (last match wins)
-  EXECUTE   Permitted Utilities (MVP: HTTP/OpenAPI only)
+  EXECUTE   Permitted Utilities (OpenAPI over HTTP, MCP tools/call)
   VERIFY    Evidence + goal predicate → Result
 ```
 
-Shipped EXECUTE is HTTP via the OpenAPI importer. MCP and A2A adapters are not shipped.
+Shipped EXECUTE: OpenAPI over HTTP, and MCP `tools/call` over Streamable HTTP through the upstream MCP SDK, sent only to the tool's own declared server with that server's own headers. A2A execution is not shipped.
 
 Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 
@@ -103,7 +103,7 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | `.glu` parser → `models.py` IR | **Done** (syntax only; no semantic validator) |
 | Canonical IR schema (`api/contract.schema.json`, generated from `models.py`) | **Done** |
 | OpenAPI Utility importer | **Done** |
-| MCP Utility importer (`tools/list`) | **Done** (import and Limits; no MCP execution binding yet) |
+| MCP Utility importer (`tools/list`) | **Done** (import, Limits and execution over Streamable HTTP) |
 | A2A Utility importer (Agent Card) | **Done** (import and Limits; no A2A execution binding yet) |
 | Limits evaluator (last match wins) | **Done** |
 | HTTP executor + SHA-256 evidence digests | **Done** |
@@ -112,7 +112,7 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | Vertical: `ServicesHealthy` (mock + pytest) | **Done** (Phase 2) |
 | GitLab Goal / OpenAPI utility projection | **Blocked** (Phase 3) |
 
-Honest gaps: MCP and A2A execution bindings (imported Utilities are authorized but not yet sent), planner beyond first READ/MUTATION.
+Honest gaps: A2A execution binding (imported skills are authorized but not yet sent), planner beyond first READ/MUTATION.
 
 ---
 

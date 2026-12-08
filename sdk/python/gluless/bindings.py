@@ -89,8 +89,9 @@ def _parse_body(raw: bytes) -> Any:
         return text
 
 
-#: Transport families this resolver can execute over HTTP.
-EXECUTABLE_TRANSPORTS = ("openapi",)
+#: Transport families this resolver can execute. `openapi` runs over the HTTP
+#: binding here; `mcp` runs through the upstream MCP SDK (gluless.mcp_binding).
+EXECUTABLE_TRANSPORTS = ("openapi", "mcp")
 
 
 class UtilityResolver:
@@ -100,8 +101,10 @@ class UtilityResolver:
     server_url: full base URL including any path prefix (http://host:8000/v0).
                 If omitted, the first server declared by the Utility's source
                 document is used.
-    headers:    static headers to send on every request (auth tokens sourced by
+    headers:    static headers to send on every HTTP request (auth tokens sourced by
                 the caller from an external secret provider, e.g. 1Password).
+    server_headers: headers keyed by the exact server URL a non-HTTP Utility
+                declares (e.g. an MCP server). Sent to that server only.
     """
 
     def __init__(
@@ -109,17 +112,23 @@ class UtilityResolver:
         server_url: Optional[str] = None,
         headers: Optional[Dict[str, str]] = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        server_headers: Optional[Dict[str, Dict[str, str]]] = None,
     ):
         self.server_url = server_url.rstrip("/") if server_url else None
         self.headers = dict(headers or {})
+        self.server_headers = {k: dict(v) for k, v in (server_headers or {}).items()}
         self.timeout = timeout
 
-    def resolve(self, utility: Utility) -> ExecutableBinding:
+    def resolve(self, utility: Utility) -> Any:
         t = utility.transport
         if t.type not in EXECUTABLE_TRANSPORTS:
-            # Imported but not executable here (e.g. 'mcp', 'a2a'): refuse before
-            # any I/O rather than send a tools/call as an HTTP method.
+            # Imported but not executable here (e.g. 'a2a'): refuse before any I/O
+            # rather than send a message/send as an HTTP method.
             raise ValueError(f"No executable binding for transport '{t.type}' (utility {utility.id})")
+        if t.type == "mcp":
+            from gluless.mcp_binding import resolve_mcp
+
+            return resolve_mcp(utility, self.server_headers, self.timeout)
         server = self.server_url or (t.servers[0] if t.servers else None)
         if not server:
             raise ValueError(f"No server URL for utility {utility.id}: pass server_url or declare servers in the source")

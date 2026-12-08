@@ -115,6 +115,23 @@ def test_no_default_allow_for_an_untrusted_read():
     assert LimitEvaluator(contract).evaluate(got["githubmcp.tools.get_issue"]).effect == EFFECT_DENY
 
 
-def test_the_http_resolver_refuses_an_mcp_utility():
-    with pytest.raises(ValueError, match="transport 'mcp'"):
+def test_an_mcp_tool_without_a_declared_server_is_refused_before_any_io():
+    with pytest.raises(ValueError, match="No MCP server declared"):
         UtilityResolver("http://127.0.0.1:9").resolve(tools()["githubmcp.tools.get_issue"])
+
+
+def test_an_mcp_tool_is_called_only_on_its_own_server_with_its_own_headers():
+    got = {
+        u.id: u
+        for u in MCPImporter().import_tools(
+            FIXTURE.read_text(), server_info=SERVER, server_url="https://mcp.example/mcp"
+        )
+    }
+    binding = UtilityResolver(
+        "http://127.0.0.1:9",
+        headers={"Authorization": "Bearer http-api"},
+        server_headers={"https://mcp.example/mcp": {"Authorization": "Bearer mcp"}},
+    ).resolve(got["githubmcp.tools.get_issue"])
+    assert binding.server == "https://mcp.example/mcp"  # the run's HTTP server_url never redirects it
+    assert binding.tool == "get_issue"
+    assert binding.headers == {"Authorization": "Bearer mcp"}  # never the HTTP API's token
