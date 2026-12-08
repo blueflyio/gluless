@@ -54,7 +54,7 @@ Utilities with side effect `unknown` are denied unless a Limit names them.
 
 ### Utilities
 
-Stable capability ids from OpenAPI operations and MCP tools (`<Ns>.tools.<tool>`, annotations untrusted by default; A2A planned). One Limit set governs all of them. Contracts name ids; the runtime binds transport, and executes OpenAPI over HTTP today.
+Stable capability ids from OpenAPI operations, MCP tools (`<Ns>.tools.<tool>`, annotations untrusted by default) and A2A agent skills (`<Ns>.skills.<skill>`, unknown effect unless declared). One Limit set governs all of them. Contracts name ids; the runtime binds transport, and executes OpenAPI over HTTP today.
 
 ### Example
 
@@ -104,6 +104,7 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | Canonical IR schema (`api/contract.schema.json`, generated from `models.py`) | **Done** |
 | OpenAPI Utility importer | **Done** |
 | MCP Utility importer (`tools/list`) | **Done** (import and Limits; no MCP execution binding yet) |
+| A2A Utility importer (Agent Card) | **Done** (import and Limits; no A2A execution binding yet) |
 | Limits evaluator (last match wins) | **Done** |
 | HTTP executor + SHA-256 evidence digests | **Done** |
 | CLI `gluless prove` + pack check `assets/scripts/checks/gluless-check` | **Done** |
@@ -111,7 +112,7 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | Vertical: `ServicesHealthy` (mock + pytest) | **Done** (Phase 2) |
 | GitLab Goal / OpenAPI utility projection | **Blocked** (Phase 3) |
 
-Honest gaps: MCP/A2A adapters, approval resume, real JSON Schema validation for `response.schema valid`, planner beyond first READ/MUTATION.
+Honest gaps: MCP and A2A execution bindings (imported Utilities are authorized but not yet sent), planner beyond first READ/MUTATION.
 
 ---
 
