@@ -13,6 +13,7 @@ Proven Done = `gluless prove` / pack check reaches `PROVEN=YES` with evidence. C
 ```text
 sdk/python/gluless/   Runtime + parser + OpenAPI importer
 sdk/python/tests/     pytest
+sdk/go/gluless/       Second runtime (Go), held to conformance v0.1
 api/openapi.yaml      Example OpenAPI (x-gluless-* annotations)
 api/contract.schema.json  Canonical IR JSON Schema (GENERATED from models.py)
 pack/                 Gas City pack + Formula gluless-prove

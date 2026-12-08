@@ -137,6 +137,9 @@ python3 -m gluless prove \
 
 ./pack/assets/scripts/checks/gluless-check
 cd sdk/python && python3 -m pytest
+
+# Second runtime (Go), same conformance suite
+cd sdk/go && go test ./...
 ```
 
 - Only CLI subcommand today: **`prove`**.
