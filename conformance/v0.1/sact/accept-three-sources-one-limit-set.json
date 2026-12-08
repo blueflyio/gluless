@@ -1,0 +1,124 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny *",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "allow read",
+        "id": "l1"
+      },
+      {
+        "action_pattern": "allow Ops.tools.*",
+        "id": "l2"
+      },
+      {
+        "action_pattern": "require approval for Release.skills.cut_release",
+        "id": "l3"
+      },
+      {
+        "action_pattern": "budget calls 5",
+        "id": "l4"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "Restart the service via an MCP tool.",
+        "id": "Ops.tools.restart_service",
+        "name": "tools.restart_service",
+        "namespace": "Ops",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "tools/call",
+          "path": "restart-service",
+          "request_body": {
+            "type": "object"
+          },
+          "responses": {
+            "default": null
+          },
+          "type": "mcp"
+        },
+        "type": "mutation"
+      },
+      {
+        "description": "Cut a release via an A2A agent skill.",
+        "id": "Release.skills.cut_release",
+        "name": "skills.cut_release",
+        "namespace": "Release",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "infrastructure",
+        "transport": {
+          "method": "message/send",
+          "path": "cut-release",
+          "responses": {
+            "default": null
+          },
+          "servers": [
+            "https://agents.example/a2a/release"
+          ],
+          "type": "a2a"
+        },
+        "type": "mutation"
+      }
+    ]
+  },
+  "description": "OpenAPI, MCP and A2A Utilities in one contract; selectors by id, prefix and effect class resolve across all three.",
+  "expect": "accept",
+  "name": "accept-three-sources-one-limit-set"
+}
