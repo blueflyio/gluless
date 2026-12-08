@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Formula v2 check.exec entrypoint for gluless-prove.
+
+Gas City runs this with python3 from its safe PATH and a sandboxed environment.
+All logic lives in gluless.gascity_check; this file only finds the SDK. It uses
+an installed `gluless` first, then the SDK of the GluLess checkout this pack
+ships in (pack/../sdk/python).
+"""
+
+import sys
+from pathlib import Path
+
+PACK_ROOT = Path(__file__).resolve().parents[3]
+
+try:
+    import gluless.gascity_check as check
+except ImportError:
+    sdk = PACK_ROOT.parent / "sdk" / "python"
+    if (sdk / "gluless").is_dir():
+        sys.path.insert(0, str(sdk))
+    try:
+        import gluless.gascity_check as check
+    except ImportError as e:
+        print(f"gluless-check: install gluless for {sys.executable}: {e}", file=sys.stderr)
+        sys.exit(2)
+
+sys.exit(check.main(PACK_ROOT))

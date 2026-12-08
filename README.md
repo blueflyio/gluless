@@ -58,7 +58,7 @@ Stable capability ids from OpenAPI operations and MCP tools (`<Ns>.tools.<tool>`
 
 ### Example
 
-[`pack/contracts/services-healthy.glu`](pack/contracts/services-healthy.glu):
+[`pack/assets/contracts/services-healthy.glu`](pack/assets/contracts/services-healthy.glu):
 
 ```glu
 goal ServicesHealthy {
@@ -106,7 +106,7 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | MCP Utility importer (`tools/list`) | **Done** (import and Limits; no MCP execution binding yet) |
 | Limits evaluator (last match wins) | **Done** |
 | HTTP executor + SHA-256 evidence digests | **Done** |
-| CLI `gluless prove` + pack `scripts/gluless-check` | **Done** |
+| CLI `gluless prove` + pack check `assets/scripts/checks/gluless-check` | **Done** |
 | Pack + Formula `gluless-prove` | **Done** |
 | Vertical: `ServicesHealthy` (mock + pytest) | **Done** (Phase 2) |
 | GitLab Goal / OpenAPI utility projection | **Blocked** (Phase 3) |
@@ -130,11 +130,11 @@ cd sdk/python && python3 -m pip install -e '.[dev]'
 cd ../..
 
 python3 -m gluless prove \
-  --contract pack/contracts/services-healthy.glu \
+  --contract pack/assets/contracts/services-healthy.glu \
   --openapi api/openapi.yaml \
   --mock
 
-./pack/scripts/gluless-check
+./pack/assets/scripts/checks/gluless-check
 cd sdk/python && python3 -m pytest
 ```
 
@@ -143,13 +143,10 @@ cd sdk/python && python3 -m pytest
 - `--mock` / empty `--base-url` → ephemeral all-healthy Monitoring mock.
 - Live API: `GLULESS_BASE_URL` / `--base-url`.
 
-Pack check env (argv/env only — never interpolate untrusted formula vars into `sh -c`):
-
-```text
-GLULESS_CONTRACT   path to .glu   (default: pack/contracts/services-healthy.glu)
-GLULESS_OPENAPI    path to OpenAPI YAML (default: api/openapi.yaml)
-GLULESS_BASE_URL   optional API base; unset → ephemeral mock
-```
+Pack check inputs: under Gas City, the formula vars `contract`, `openapi` and
+`base_url`, read from the judged bead's metadata; outside it, `GLULESS_CONTRACT`,
+`GLULESS_OPENAPI` and `GLULESS_BASE_URL`. Always argv, never `sh -c`. Defaults:
+`pack/assets/contracts/services-healthy.glu`, `api/openapi.yaml`, ephemeral mock.
 
 ---
 
@@ -158,10 +155,10 @@ GLULESS_BASE_URL   optional API base; unset → ephemeral mock
 ```text
 pack/
   pack.toml
-  formulas/gluless-prove.toml   Formula v2 + [steps.check] exec
-  contracts/*.glu
-  scripts/gluless-check
-  examples/validation-city
+  formulas/gluless-prove.toml           Formula v2 + [steps.check] exec
+  assets/scripts/checks/gluless-check   check entrypoint
+  assets/contracts/*.glu
+  assets/prompts/prove.md
 ```
 
 - Import the pack. **Do not** add `[[gluless]]` to `city.toml`.

@@ -32,6 +32,12 @@ ENV_CONTRACT = "GLULESS_CONTRACT"
 ENV_OPENAPI = "GLULESS_OPENAPI"
 ENV_BASE_URL = "GLULESS_BASE_URL"
 
+#: sysexits EX_TEMPFAIL. The API could not be reached, so there is no verdict.
+#: Gas City's Formula v2 check lane re-runs this without spending an attempt.
+EX_TEMPFAIL = 75
+#: Statuses that mean the API was not there to answer, not that it said no.
+_UNAVAILABLE = (502, 503, 504)
+
 
 class _AllHealthyHandler(BaseHTTPRequestHandler):
     """Minimal Monitoring mock: GET /v0/services returns all-healthy services."""
@@ -86,13 +92,7 @@ def _bind_utilities(contract: Contract, openapi_path: Path) -> Contract:
             bound.append(resolved)
     if missing:
         raise SystemExit(f"PARSE=FAIL utilities not in OpenAPI: {', '.join(missing)}")
-    return Contract(
-        id=contract.id,
-        goals=list(contract.goals),
-        limits=list(contract.limits),
-        utilities=bound,
-        evidence_requirements=list(contract.evidence_requirements),
-    )
+    return contract.model_copy(update={"utilities": bound})
 
 
 def _services_world_state(body: Any) -> Dict[str, Any]:
@@ -171,6 +171,11 @@ def prove(contract_path: Path, openapi_path: Path, base_url: Optional[str], use_
     http_status = int(result.get("status_code") or 0)
     body = result.get("body")
     err = result.get("error")
+    if http_status == 0 or http_status in _UNAVAILABLE:
+        print(f"HTTP_EXECUTION=BLIND status={http_status} error={err}")
+        if server is not None:
+            server.shutdown()
+        return EX_TEMPFAIL
     if err or not (200 <= http_status < 300):
         print(f"HTTP_EXECUTION=FAIL status={http_status} error={err}")
         if server is not None:
