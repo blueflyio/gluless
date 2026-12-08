@@ -8,7 +8,7 @@ Product thesis (one place): [README.md](../README.md). This file is the phased p
 |-------|--------|-------------------------|
 | **0** | Language + IR parser | `parse` / `parse_file` turns `.glu` Goal/Limits into `models.py` IR; pytest green |
 | **1** | OpenAPI → Utilities + Limits + HTTP prove | `python -m gluless prove … --mock` prints stage PASSes and can reach `PROVEN=YES` on the Monitoring fixture |
-| **2** | Pack + Formula + vertical `ServicesHealthy` | Pack importable; Formula `gluless-prove` `[steps.check]` runs `scripts/gluless-check`; `ServicesHealthy` contract proves under mock; suite green |
+| **2** | Pack + Formula + vertical `ServicesHealthy` | Pack importable; Formula `gluless-prove` `[steps.check]` runs the pack check; `ServicesHealthy` contract proves under mock; suite green |
 | **2.1** | Canonical IR schema | `api/contract.schema.json` generated from `gluless/models.py`; `python -m gluless.schema --check` clean; `api/openapi.yaml` imports → IR → JSON → IR unchanged |
 
 README curation (ship-accurate entry) is also done.
@@ -65,11 +65,11 @@ file these. Owner is refinery, with foundry on the importers.
 
 ```bash
 python3 -m gluless prove \
-  --contract pack/contracts/services-healthy.glu \
+  --contract pack/assets/contracts/services-healthy.glu \
   --openapi api/openapi.yaml \
   --mock
 
-./pack/scripts/gluless-check
+./pack/assets/scripts/checks/gluless-check
 cd sdk/python && python3 -m pytest
 ```
 

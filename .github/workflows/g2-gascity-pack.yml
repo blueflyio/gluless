@@ -1,0 +1,52 @@
+# G2 repo side: the gluless pack as Gas City loads and runs it. Builds `gc` at
+# the pinned upstream commit, compiles gluless-prove from the pack import in
+# conformance/harness/gascity/validation-city, and runs the resolved check with
+# the check lane's sandboxed environment. The live Factory run is a server-side
+# step; see docs/PLAN.md.
+
+name: g2-gascity-pack
+
+on:
+  pull_request:
+    paths:
+      - "pack/**"
+      - "sdk/python/**"
+      - "conformance/harness/gascity/**"
+      - ".github/workflows/g2-gascity-pack.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GASCITY_COMMIT: 02e058598391329b7927405351ff62af89c44feb
+      GLULESS_HOME: ${{ github.workspace }}/.gluless-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: gastownhall/gascity
+          ref: ${{ env.GASCITY_COMMIT }}
+          path: gascity
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gascity/go.mod
+          cache-dependency-path: gascity/go.sum
+      - name: Install build dependencies (ICU for gc, pip for the system python3)
+        run: sudo apt-get update -q && sudo apt-get install -y -q libicu-dev python3-pip
+      - name: Build gc
+        working-directory: gascity
+        run: go build -o "$RUNNER_TEMP/gc" ./cmd/gc
+      # The check lane runs python3 from /usr/local/bin:/usr/bin:/bin, so
+      # GluLess goes into that interpreter, as it would on a Gas City host.
+      - name: Install GluLess for the check lane's python3
+        run: sudo /usr/bin/python3 -m pip install -q --break-system-packages "./sdk/python[dev]"
+      - name: G2 pack
+        working-directory: sdk/python
+        env:
+          GLULESS_GC_BIN: ${{ runner.temp }}/gc
+        run: /usr/bin/python3 -m pytest -q -rs tests/test_gascity_pack.py -p no:cacheprovider
