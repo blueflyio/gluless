@@ -20,7 +20,7 @@ README curation (ship-accurate entry) is also done.
 | **0** | G0 | IR v0.1 frozen as the public contract, evidence policy type, conformance suite v0.1 (SACT/DACT) green, `v0.1.0` tagged | Done on `release/v0.1.x` (#15, #17). Final `v0.1.0` is cut by the Stamp release button on `main` |
 | **1** | G1 | Response validation, evidence policy evaluation, approval resume bound to the contract digest, budgets as Limits, goal language; vertical slice green against the pinned Gas City Supervisor API subset with an approval round-trip | Done on `release/v0.1.x` (#15, #16, #18) |
 | 2 | G2 | Production run in Factory via `pack/formulas/gluless-prove` | Repo side done (#24 and the prover PR): native pack, formula, check, supervisor contract. The live Factory run is the server agent handoff below |
-| 3 | G3 | OpenAPI, MCP and A2A Utilities under one Limit set | Import side done (#23, #25): one Limit set decides across all three. Remaining: MCP and A2A execution bindings |
+| 3 | G3 | OpenAPI, MCP and A2A Utilities under one Limit set | Import side done (#23, #25): one Limit set decides across all three. MCP execution binding done. Remaining: A2A execution binding |
 | 4 | G4 | A second runtime passes conformance v0.1 | Not started |
 
 Rules that hold across phases: the planner stays trivial; no new transport,
@@ -74,7 +74,7 @@ Owner: refinery. Bead: hq-5sfao.
 
 - GitLab Goal: blocked until a GitLab OpenAPI (or MCP) Utility surface exists in-repo; no shell or `glab` glue.
 - Planner beyond "first READ / first MUTATION" stays out until a gate needs it.
-- MCP and A2A execution bindings (G3 remainder): an allowed MCP or A2A Utility ends the run `failed` without sending anything until a binding reuses the upstream client.
+- A2A execution binding (G3 remainder): an allowed A2A Utility ends the run `failed` without sending anything until a binding reuses the upstream client.
 
 ## Out of scope
 

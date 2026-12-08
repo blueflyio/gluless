@@ -262,17 +262,22 @@ class GluLessRuntime:
         max_steps: int = 5,
         headers: Optional[Dict[str, str]] = None,
         run_store: Optional[RunStore] = None,
+        server_headers: Optional[Dict[str, Dict[str, str]]] = None,
     ) -> Result:
         """
         server_url: base URL of the real API, or (test-only) a dict of
                     {utility_id: callable(state) -> body} in-process executors.
         headers:    auth headers sourced externally; never recorded.
+        server_headers: auth headers keyed by the exact server a non-HTTP Utility
+                    declares (an MCP server); sent to that server only, never recorded.
         run_store:  where run state is persisted; required to resume after
                     waiting_for_approval.
         """
         self.world_state = dict(initial_state)
         self.budget = None  # a fresh run starts a fresh account
-        return self._run(0, None, server_url, utility_inputs, response_transformer, max_steps, headers, run_store)
+        return self._run(
+            0, None, server_url, utility_inputs, response_transformer, max_steps, headers, run_store, server_headers
+        )
 
     def resume(
         self,
@@ -283,6 +288,7 @@ class GluLessRuntime:
         response_transformer: Optional[Callable[[str, Any], Dict[str, Any]]] = None,
         max_steps: int = 5,
         headers: Optional[Dict[str, str]] = None,
+        server_headers: Optional[Dict[str, Dict[str, str]]] = None,
     ) -> Result:
         """Resume a run that stopped with waiting_for_approval (ABD).
 
@@ -319,7 +325,15 @@ class GluLessRuntime:
         # Consume before acting: at most once, even if this process dies mid-call.
         run_store.save(self.run_id, self._snapshot("resuming", step, None))
         return self._run(
-            step, pending["action"], server_url, utility_inputs, response_transformer, max_steps, headers, run_store
+            step,
+            pending["action"],
+            server_url,
+            utility_inputs,
+            response_transformer,
+            max_steps,
+            headers,
+            run_store,
+            server_headers,
         )
 
     # ---------------------------------------------------------------- the loop
@@ -333,10 +347,13 @@ class GluLessRuntime:
         max_steps: int,
         headers: Optional[Dict[str, str]],
         run_store: Optional[RunStore],
+        server_headers: Optional[Dict[str, Dict[str, str]]] = None,
     ) -> Result:
         inputs_map = utility_inputs or {}
         executors = server_url if isinstance(server_url, dict) else None
-        resolver = None if executors is not None else UtilityResolver(server_url, headers=headers)
+        resolver = None if executors is not None else UtilityResolver(
+            server_url, headers=headers, server_headers=server_headers
+        )
         evaluator = LimitEvaluator(self.contract)
         step = start_step
 
