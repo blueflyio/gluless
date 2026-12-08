@@ -1,4 +1,5 @@
-# GluLess release flow (GitHub Actions). Upstream actions only.
+# GluLess release flow (GitHub Actions). Upstream actions only; the version is read
+# with the runner's own Python (tomllib), since no Node 24 TOML action exists.
 #
 #   feature branch -> PR -> release/v0.1.x   push runs verify, then tags v<version>-dev.<run>
 #   release/v0.1.x -> PR -> main              push runs verify, then tags v<version>-rc.<run>
@@ -35,12 +36,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: version
-        uses: SebRollen/toml-action@v1.2.0
-        with:
-          file: sdk/python/pyproject.toml
-          field: project.version
+        run: >-
+          echo "value=$(python3 -c 'import tomllib;
+          print(tomllib.load(open("sdk/python/pyproject.toml", "rb"))["project"]["version"])')"
+          >> "$GITHUB_OUTPUT"
       - uses: rickstaa/action-create-tag@v1
         with:
           tag: v${{ steps.version.outputs.value }}-dev.${{ github.run_number }}
@@ -54,12 +55,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: version
-        uses: SebRollen/toml-action@v1.2.0
-        with:
-          file: sdk/python/pyproject.toml
-          field: project.version
+        run: >-
+          echo "value=$(python3 -c 'import tomllib;
+          print(tomllib.load(open("sdk/python/pyproject.toml", "rb"))["project"]["version"])')"
+          >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.version.outputs.value }}-rc.${{ github.run_number }}
@@ -75,12 +76,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: version
-        uses: SebRollen/toml-action@v1.2.0
-        with:
-          file: sdk/python/pyproject.toml
-          field: project.version
+        run: >-
+          echo "value=$(python3 -c 'import tomllib;
+          print(tomllib.load(open("sdk/python/pyproject.toml", "rb"))["project"]["version"])')"
+          >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.version.outputs.value }}
