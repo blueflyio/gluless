@@ -7,7 +7,7 @@ vars arrive the native way: as metadata on the iteration bead the check judges
 ever passed as argv, never through a shell.
 
 Outside Gas City (no `GC_BEAD_ID`) the same inputs come from GLULESS_CONTRACT,
-GLULESS_OPENAPI and GLULESS_BASE_URL, so CI and operators run the identical
+GLULESS_OPENAPI, GLULESS_BASE_URL and GLULESS_INPUTS, so CI and operators run the identical
 path.
 
 Exit status follows the Formula v2 check contract:
@@ -34,8 +34,14 @@ METADATA_KEYS = {
     "contract": "gluless.contract",
     "openapi": "gluless.openapi",
     "base_url": "gluless.base_url",
+    "inputs": "gluless.inputs",
 }
-ENV_KEYS = {"contract": cli.ENV_CONTRACT, "openapi": cli.ENV_OPENAPI, "base_url": cli.ENV_BASE_URL}
+ENV_KEYS = {
+    "contract": cli.ENV_CONTRACT,
+    "openapi": cli.ENV_OPENAPI,
+    "base_url": cli.ENV_BASE_URL,
+    "inputs": cli.ENV_INPUTS,
+}
 
 
 class InfrastructureError(Exception):
@@ -80,6 +86,8 @@ def prove_argv(inputs: Dict[str, str], pack_root: Path) -> List[str]:
         if not value:
             raise ValueError(f"no {name}: set the formula var '{name}'")
         argv += [f"--{name}", value]
+    if inputs.get("inputs", "").strip():
+        argv += ["--inputs", inputs["inputs"]]
     base_url = inputs.get("base_url", "").strip()
     argv += ["--base-url", base_url] if base_url else ["--mock"]
     return argv

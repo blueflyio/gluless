@@ -1,0 +1,16 @@
+goal SupervisorHealthy {
+    target:
+        status == ok
+        cities_running >= 1
+
+    limits:
+        deny *
+        allow GasCitySupervisorAPI.health.list
+
+    utilities:
+        GasCitySupervisorAPI.health.list
+
+    evidence:
+        response.status == 200
+        response.schema valid
+}

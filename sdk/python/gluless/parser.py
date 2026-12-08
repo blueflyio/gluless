@@ -52,7 +52,7 @@ GRAMMAR = r"""
     STAR: "*"
     INT: /[0-9]+/
     NAME: /[A-Za-z_][A-Za-z0-9_]*/
-    REST_LINE: /[^\n{}:]+/
+    REST_LINE: /(?![ \t]*(target|limits|utilities|evidence)[ \t]*:)[^\n{}]+/
     _NL: /\r?\n/
 
     %ignore /[ \t]+/

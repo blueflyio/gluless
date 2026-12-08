@@ -1,6 +1,6 @@
 goal ServicesHealthy {
     target:
-        services.healthy == true
+        all services: status == healthy
 
     limits:
         deny *
@@ -12,5 +12,5 @@ goal ServicesHealthy {
     evidence:
         response.status == 200
         response.schema valid
-        services observed
+        exists services
 }
