@@ -16,3 +16,13 @@ response validated against the pinned upstream schema.
 `.github/workflows/g1-gascity-slice.yml` runs the whole slice in CI. What it is
 not: a live city with real agents. The handlers are upstream's; the backing
 state is upstream's test fake.
+
+## validation-city (G2 repo side)
+
+`validation-city/` is a fixture city whose only content is an import of
+`pack/`. `.github/workflows/g2-gascity-pack.yml` builds `gc` at the same pinned
+commit, runs `gc formula show gluless-prove --json` there, and
+`sdk/python/tests/test_gascity_pack.py` checks that the check path resolves to
+the pack asset, that the formula vars land on the judged bead as metadata, and
+that the resolved check proves (exit 0) and reports an unreachable API as exit
+75 in the check lane's sandboxed environment.

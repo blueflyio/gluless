@@ -1,0 +1,8 @@
+[pack]
+name = "gluless-validation-city"
+schema = 2
+version = "0.0.0"
+description = "Fixture city: imports the gluless pack so gc compiles gluless-prove from the import"
+
+[imports.gluless]
+source = "../../../../pack"

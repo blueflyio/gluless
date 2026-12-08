@@ -5,7 +5,7 @@ from pathlib import Path
 from gluless.cli import main
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT = REPO_ROOT / "pack" / "contracts" / "services-healthy.glu"
+CONTRACT = REPO_ROOT / "pack" / "assets" / "contracts" / "services-healthy.glu"
 OPENAPI = REPO_ROOT / "api" / "openapi.yaml"
 
 
