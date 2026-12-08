@@ -1,8 +1,8 @@
 # GluLess code scanning (GitHub CodeQL). Upstream actions only.
 #
 # Uploads SARIF to the repository's code scanning alerts for every pull
-# request and every push to main and release/v*. Python is the SDK and
-# runtime; actions covers the workflows themselves.
+# request and every push to main and release/v*. Python is the reference
+# runtime, Go the second runtime; actions covers the workflows themselves.
 
 name: codeql
 
@@ -23,13 +23,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [python, actions]
+        include:
+          - language: python
+            build-mode: none
+          - language: actions
+            build-mode: none
+          - language: go
+            build-mode: autobuild
     steps:
       - uses: actions/checkout@v5
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: sdk/go/go.mod
+          cache-dependency-path: sdk/go/go.sum
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
-          build-mode: none
+          build-mode: ${{ matrix.build-mode }}
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}

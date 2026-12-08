@@ -3,7 +3,8 @@
 # GitHub is the public mirror and where pull requests are reviewed, so the same
 # gate runs here. Behaviour must stay identical to .forgejo/workflows/verify.yml
 # (canonical) and .gitlab-ci.yml (transitional): lint, IR schema drift gate,
-# conformance suite and unit/e2e tests. Upstream actions only.
+# conformance suite and unit/e2e tests, for the Python runtime and the Go
+# runtime (G4). Upstream actions only.
 
 name: verify
 
@@ -48,3 +49,21 @@ jobs:
           name: junit
           path: sdk/python/junit.xml
           retention-days: 7
+
+  go:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/go
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: sdk/go/go.mod
+          cache-dependency-path: sdk/go/go.sum
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
+      - name: Conformance and unit tests
+        run: go test ./...

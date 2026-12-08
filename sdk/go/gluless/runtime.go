@@ -1,0 +1,519 @@
+package gluless
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// The next-valid-action loop:
+//
+//	Observe -> Evaluate Goal -> Propose -> Authorize -> Execute -> Observe ...
+//
+// Deterministic ownership lives here (limits, budgets, evidence, results).
+// Planning is trivial on purpose: the first read utility observes, the first
+// mutation utility is proposed. A planner replaces that later without
+// changing the authority path.
+
+// Options configure one run or resume.
+type Options struct {
+	ServerURL  string                    // base URL; else the utility's first declared server
+	Inputs     map[string]map[string]any // utility id -> inputs
+	Headers    map[string]string         // auth, sourced externally; never recorded
+	Timeout    time.Duration             // per request; default DefaultTimeout
+	HTTPClient *http.Client
+	MaxSteps   int      // default 5
+	Store      RunStore // required to resume after waiting_for_approval
+}
+
+// Result is the terminal record of a run.
+type Result struct {
+	Run             string               `json:"run"`
+	Contract        string               `json:"contract"`
+	Status          string               `json:"status"` // satisfied | blocked | waiting_for_approval | failed
+	Goal            map[string]any       `json:"goal"`
+	Invocations     []map[string]any     `json:"invocations"`
+	LimitDecisions  []LimitDecision      `json:"limit_decisions"`
+	Evidence        []Evidence           `json:"evidence"`
+	Failure         *string              `json:"failure"`
+	FinalState      map[string]any       `json:"final_state"`
+	ContractRef     string               `json:"contract_ref"`
+	PendingApproval map[string]any       `json:"pending_approval"`
+	Approvals       []map[string]any     `json:"approvals"`
+	Budget          map[string]BudgetUse `json:"budget"`
+}
+
+// ApprovalBindingError is an approval that does not bind to this run's exact
+// contract and pending action. Nothing is invoked; the run stays waiting.
+type ApprovalBindingError struct{ msg string }
+
+func (e *ApprovalBindingError) Error() string { return e.msg }
+
+type limitViolationError struct{ msg string }
+
+func (e *limitViolationError) Error() string { return e.msg }
+
+// Runtime executes one contract under one run id.
+type Runtime struct {
+	contract    *Contract
+	runID       string
+	ref         string
+	Clock       func() time.Time
+	world       map[string]any
+	invocations []map[string]any
+	decisions   []LimitDecision
+	evidence    []Evidence
+	approvals   []map[string]any
+	budget      *budgetAccount
+}
+
+// NewRuntime binds a runtime to a contract and run id.
+func NewRuntime(c *Contract, runID string) *Runtime {
+	return &Runtime{contract: c, runID: runID, ref: c.Ref(), Clock: time.Now}
+}
+
+// ContractRef is '<id>@sha256:<hex>' of the contract this runtime executes.
+func (r *Runtime) ContractRef() string { return r.ref }
+
+func (r *Runtime) result(status, details string, failure string, pending map[string]any) *Result {
+	res := &Result{
+		Run: r.runID, Contract: r.contract.ID, Status: status,
+		Goal:        map[string]any{"satisfied": status == "satisfied", "details": details},
+		Invocations: r.invocations, LimitDecisions: r.decisions, Evidence: r.evidence,
+		FinalState: deepCopy(r.world).(map[string]any), ContractRef: r.ref,
+		PendingApproval: pending, Approvals: r.approvals, Budget: map[string]BudgetUse{},
+	}
+	if failure != "" {
+		res.Failure = &failure
+	}
+	if r.budget != nil {
+		res.Budget = r.budget.report()
+	}
+	return res
+}
+
+func (r *Runtime) snapshot(status string, step int, pending map[string]any) map[string]any {
+	inv := make([]any, len(r.invocations))
+	for i, m := range r.invocations {
+		inv[i] = m
+	}
+	dec := make([]any, len(r.decisions))
+	for i, d := range r.decisions {
+		dec[i] = d.model()
+	}
+	ev := make([]any, len(r.evidence))
+	for i, e := range r.evidence {
+		ev[i] = e.model()
+	}
+	ap := make([]any, len(r.approvals))
+	for i, a := range r.approvals {
+		ap[i] = a
+	}
+	var p any
+	if pending != nil {
+		p = pending
+	}
+	budget := map[string]any{}
+	if r.budget != nil {
+		budget = r.budget.state()
+	}
+	return map[string]any{
+		"run_id": r.runID, "contract_ref": r.ref, "status": status, "step": step, "pending": p,
+		"world_state": r.world, "invocations": inv, "limit_decisions": dec, "evidence": ev,
+		"approvals": ap, "budget": budget,
+	}
+}
+
+func asMaps(v any) []map[string]any {
+	l, _ := v.([]any)
+	out := make([]map[string]any, 0, len(l))
+	for _, e := range l {
+		if m, ok := e.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func strOf(v any) string { s, _ := v.(string); return s }
+
+func (r *Runtime) restore(state map[string]any) error {
+	world, _ := state["world_state"].(map[string]any)
+	if world == nil {
+		world = map[string]any{}
+	}
+	r.world = world
+	r.invocations = asMaps(state["invocations"])
+	r.decisions = nil
+	for _, d := range asMaps(state["limit_decisions"]) {
+		ld := LimitDecision{Effect: strOf(d["effect"]), Utility: strOf(d["utility"]), Reason: strOf(d["reason"]), Constraints: []string{}}
+		if id, ok := d["limit_id"].(string); ok {
+			ld.LimitID = &id
+		}
+		r.decisions = append(r.decisions, ld)
+	}
+	r.evidence = nil
+	for _, e := range asMaps(state["evidence"]) {
+		ev := Evidence{ID: strOf(e["id"]), Kind: strOf(e["kind"]), ObservedAt: strOf(e["observed_at"]), Digest: strOf(e["digest"]), Provenance: map[string]string{}}
+		ev.Claim, _ = e["claim"].(map[string]any)
+		ev.Source, _ = e["source"].(map[string]any)
+		if p, ok := e["provenance"].(map[string]any); ok {
+			for k, v := range p {
+				ev.Provenance[k] = strOf(v)
+			}
+		}
+		r.evidence = append(r.evidence, ev)
+	}
+	r.approvals = asMaps(state["approvals"])
+	b, err := newBudgetAccount(r.contract, r.Clock)
+	if err != nil {
+		return err
+	}
+	bs, _ := state["budget"].(map[string]any)
+	b.restore(bs)
+	r.budget = b
+	return nil
+}
+
+func (r *Runtime) actionDigest(kind string, step int, u *Utility, inputs map[string]any) string {
+	return Digest(map[string]any{
+		"contract": r.ref, "run": r.runID, "step": step, "kind": kind, "utility": u.ID, "inputs": inputs,
+	})
+}
+
+func inputsFor(opt *Options, id string) map[string]any {
+	if in := opt.Inputs[id]; in != nil {
+		return in
+	}
+	return map[string]any{}
+}
+
+// Execute runs the contract from initialState. A fresh run starts a fresh
+// budget account.
+func (r *Runtime) Execute(initialState map[string]any, opt Options) *Result {
+	r.world = map[string]any{}
+	for k, v := range initialState {
+		r.world[k] = deepCopy(v)
+	}
+	r.invocations, r.decisions, r.evidence, r.approvals, r.budget = nil, nil, nil, nil, nil
+	return r.run(0, "", &opt)
+}
+
+// Resume continues a run that stopped with waiting_for_approval.
+//
+// The approval must name this runtime's exact contract (id@digest) and the
+// exact pending action digest the run reported; anything else is an
+// *ApprovalBindingError before any I/O, leaving the run waiting. An approval
+// is single use: it is consumed and persisted before the action is sent. The
+// run re-observes before acting, because the world may have changed.
+func (r *Runtime) Resume(a Approval, opt Options) (*Result, error) {
+	if opt.Store == nil {
+		return nil, &ApprovalBindingError{"a run store is required to resume"}
+	}
+	state, err := opt.Store.Load(r.runID)
+	if err != nil {
+		return nil, err
+	}
+	if state == nil {
+		return nil, &ApprovalBindingError{fmt.Sprintf("no persisted run '%s'", r.runID)}
+	}
+	pending, _ := state["pending"].(map[string]any)
+	if strOf(state["status"]) != "waiting_for_approval" || pending == nil {
+		return nil, &ApprovalBindingError{fmt.Sprintf("run '%s' is not waiting for approval (status %v)", r.runID, state["status"])}
+	}
+	if strOf(state["contract_ref"]) != r.ref {
+		return nil, &ApprovalBindingError{"the contract differs from the one the run stopped under"}
+	}
+	if a.Contract != r.ref {
+		return nil, &ApprovalBindingError{"approval is bound to another contract"}
+	}
+	if a.Action != strOf(pending["action"]) {
+		return nil, &ApprovalBindingError{"approval is bound to another action"}
+	}
+	if a.Decision != "approved" && a.Decision != "denied" {
+		return nil, &ApprovalBindingError{fmt.Sprintf("approval decision '%s' is neither approved nor denied", a.Decision)}
+	}
+	if err := r.restore(state); err != nil {
+		return nil, err
+	}
+	model := a.Model()
+	model["digest"] = Digest(a.Model())
+	r.approvals = append(r.approvals, model)
+	n, _ := toNumber(state["step"])
+	step := int(n)
+
+	if a.Decision != "approved" {
+		reason := fmt.Sprintf("Approval denied by %s for %s", a.Approver, strOf(pending["utility"]))
+		if err := opt.Store.Save(r.runID, r.snapshot("blocked", step, nil)); err != nil {
+			return nil, err
+		}
+		return r.result("blocked", reason, reason, nil), nil
+	}
+	// Consume before acting: at most once, even if this process dies mid-call.
+	if err := opt.Store.Save(r.runID, r.snapshot("resuming", step, nil)); err != nil {
+		return nil, err
+	}
+	return r.run(step, strOf(pending["action"]), &opt), nil
+}
+
+type runFailure struct {
+	blocked bool
+	err     error
+}
+
+func (r *Runtime) run(startStep int, approvedAction string, opt *Options) *Result {
+	maxSteps := opt.MaxSteps
+	if maxSteps <= 0 {
+		maxSteps = 5
+	}
+	step := startStep
+	persist := func(status string, pending map[string]any) {
+		if r.budget != nil {
+			r.budget.pause()
+		}
+		if opt.Store != nil {
+			_ = opt.Store.Save(r.runID, r.snapshot(status, step, pending))
+		}
+	}
+	res, fail := r.loop(startStep, &step, approvedAction, opt, maxSteps, persist)
+	if fail == nil {
+		return res
+	}
+	if fail.blocked {
+		persist("blocked", nil)
+		return r.result("blocked", fail.err.Error(), fail.err.Error(), nil)
+	}
+	persist("failed", nil)
+	return r.result("failed", "Execution failed: "+fail.err.Error(), fail.err.Error(), nil)
+}
+
+func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Options, maxSteps int,
+	persist func(string, map[string]any)) (*Result, *runFailure) {
+	failed := func(err error) (*Result, *runFailure) { return nil, &runFailure{err: err} }
+	blocked := func(err error) (*Result, *runFailure) { return nil, &runFailure{blocked: true, err: err} }
+
+	// SACT: fail before any I/O.
+	if err := Check(r.contract); err != nil {
+		return failed(err)
+	}
+	if r.budget == nil {
+		b, err := newBudgetAccount(r.contract, r.Clock)
+		if err != nil {
+			return failed(err)
+		}
+		r.budget = b
+	}
+	r.budget.start()
+
+	var reads, mutations []*Utility
+	for i := range r.contract.Utilities {
+		u := &r.contract.Utilities[i]
+		switch u.Type {
+		case "read":
+			reads = append(reads, u)
+		case "mutation":
+			mutations = append(mutations, u)
+		}
+	}
+
+	// authorize returns a pending approval record when the run must stop.
+	authorize := func(u *Utility, kind string, step int) (map[string]any, error) {
+		d := Evaluate(r.contract, u)
+		if d.Effect == EffectApproval {
+			action := r.actionDigest(kind, step, u, inputsFor(opt, u.ID))
+			if approvedAction != "" && approvedAction == action {
+				approvedAction = "" // single use
+				d = LimitDecision{Effect: EffectAllow, Utility: u.ID, Reason: "Approved: approval bound to action " + action,
+					LimitID: d.LimitID, Constraints: []string{}}
+			} else {
+				r.decisions = append(r.decisions, d)
+				return map[string]any{
+					"contract": r.ref, "action": action, "utility": u.ID, "kind": kind,
+					"run": r.runID, "step": step, "reason": d.Reason,
+				}, nil
+			}
+		}
+		r.decisions = append(r.decisions, d)
+		if d.Effect != EffectAllow {
+			return nil, &limitViolationError{d.Reason}
+		}
+		return nil, nil
+	}
+
+	// invoke checks and charges the budget, binds and sends one call, and
+	// enforces the declared responses. Budget As Type: checked before the
+	// call, charged when attempted.
+	invoke := func(u *Utility, kind string) (invocationResult, *runFailure) {
+		if err := r.budget.check(u); err != nil {
+			return invocationResult{}, &runFailure{blocked: true, err: err}
+		}
+		r.budget.charge(u)
+		b, err := resolveBinding(u, opt)
+		if err != nil {
+			return invocationResult{}, &runFailure{err: err}
+		}
+		if rem, ok := r.budget.remaining(); ok {
+			if rem < time.Millisecond {
+				rem = time.Millisecond
+			}
+			if rem < b.timeout {
+				b.timeout = rem
+			}
+		}
+		res := b.execute(inputsFor(opt, u.ID))
+		record := map[string]any{"utility": u.ID, "method": b.method, "path": b.path, "status_code": res.status, "type": kind}
+		var check *ResponseCheck
+		if res.err == "" {
+			c := CheckResponse(b.responses, res.status, res.body)
+			check = &c
+			record["response_valid"] = c.Valid
+			if c.Matched != nil {
+				record["response_matched"] = *c.Matched
+			} else {
+				record["response_matched"] = nil
+			}
+			if len(c.Errors) > 0 {
+				errs := make([]any, len(c.Errors))
+				for i, e := range c.Errors {
+					errs[i] = e
+				}
+				record["response_errors"] = errs
+			}
+		}
+		r.invocations = append(r.invocations, record)
+		if res.err != "" {
+			return res, &runFailure{err: fmt.Errorf("%s failed for %s: %s", kind, u.ID, res.err)}
+		}
+		if !check.Valid {
+			return res, &runFailure{err: fmt.Errorf("%s response from %s violates its declared responses: %s",
+				kind, u.ID, strings.Join(check.Errors, "; "))}
+		}
+		return res, nil
+	}
+
+	wait := func(pending map[string]any) (*Result, *runFailure) {
+		persist("waiting_for_approval", pending)
+		return r.result("waiting_for_approval", strOf(pending["reason"]), "", pending), nil
+	}
+
+	observedSinceMutation := false
+	var lastObservation map[string]any
+
+	for step := startStep; step <= maxSteps; step++ {
+		*stepp = step
+		// Observe. An observation is an invocation: it is authorized like any other.
+		if len(reads) > 0 {
+			pending, err := authorize(reads[0], "observation", step)
+			if err != nil {
+				return blocked(err)
+			}
+			if pending != nil {
+				return wait(pending)
+			}
+			res, f := invoke(reads[0], "observation")
+			if f != nil {
+				return nil, f
+			}
+			if body, ok := res.body.(map[string]any); ok {
+				for k, v := range body {
+					r.world[k] = v
+				}
+			}
+			r.evidence = append(r.evidence, buildEvidence("state_observation", deepCopy(r.world).(map[string]any),
+				reads[0].ID, r.runID, r.contract.ID, r.ref))
+			observedSinceMutation = true
+			valid, _ := r.invocations[len(r.invocations)-1]["response_valid"].(bool)
+			lastObservation = map[string]any{
+				"status": res.status, "schema": map[string]any{"valid": valid},
+				"utility": reads[0].ID, "evidence": r.evidence[len(r.evidence)-1].Digest,
+			}
+		}
+
+		// Evaluate. An expression outside the language is never true.
+		goalsTrue := true
+		for _, g := range r.contract.Goals {
+			if ok, err := EvaluateGoal(g.Expression, r.world); err != nil || !ok {
+				goalsTrue = false
+				break
+			}
+		}
+		if goalsTrue {
+			// Evidence-Backed Completion: judged only on state re-observed
+			// after the last mutation, and only if the evidence policy holds.
+			if !observedSinceMutation || lastObservation == nil {
+				return failed(errors.New("Goals hold only on state that was not re-observed after the last mutation"))
+			}
+			checks, unmet := r.checkEvidence(lastObservation)
+			r.evidence = append(r.evidence, buildEvidence("evidence_check",
+				map[string]any{"observation": lastObservation["evidence"], "requirements": checks},
+				strOf(lastObservation["utility"]), r.runID, r.contract.ID, r.ref))
+			if len(unmet) > 0 {
+				return failed(fmt.Errorf("Goals hold but the evidence policy is unmet: %v", unmet))
+			}
+			persist("satisfied", nil)
+			return r.result("satisfied", "All contract goals met with required evidence", "", nil), nil
+		}
+		if step == maxSteps {
+			break
+		}
+
+		// Propose (trivial planner).
+		if len(mutations) == 0 {
+			return failed(errors.New("No mutation utilities available to resolve unsatisfied goals."))
+		}
+		proposed := mutations[0]
+
+		// Authorize: deterministic; no mode overrides the decision.
+		pending, err := authorize(proposed, "mutation", step)
+		if err != nil {
+			return blocked(err)
+		}
+		if pending != nil {
+			return wait(pending)
+		}
+
+		// Execute.
+		res, f := invoke(proposed, "mutation")
+		if f != nil {
+			return nil, f
+		}
+		observedSinceMutation = false
+		r.evidence = append(r.evidence, buildEvidence("mutation_action",
+			map[string]any{"utility": proposed.ID, "status_code": res.status, "response": res.body},
+			proposed.ID, r.runID, r.contract.ID, r.ref))
+	}
+	return failed(errors.New("Max steps reached without goal satisfaction."))
+}
+
+// checkEvidence evaluates the policy's required assertions against the
+// re-observed state plus the observation's own response facts.
+func (r *Runtime) checkEvidence(observation map[string]any) ([]any, []string) {
+	ctx := map[string]any{}
+	for k, v := range r.world {
+		ctx[k] = v
+	}
+	ctx["response"] = observation
+	var required map[string]bool
+	if r.contract.EvidenceRequired != nil {
+		required = map[string]bool{}
+		for _, id := range r.contract.EvidenceRequired {
+			required[id] = true
+		}
+	}
+	checks := []any{}
+	var unmet []string
+	for _, req := range r.contract.EvidenceRequirements {
+		if required != nil && !required[req.ID] {
+			continue
+		}
+		passed, err := EvaluateGoal(req.Assertion, ctx)
+		passed = passed && err == nil
+		checks = append(checks, map[string]any{"id": req.ID, "assertion": req.Assertion, "passed": passed})
+		if !passed {
+			unmet = append(unmet, req.ID)
+		}
+	}
+	return checks, unmet
+}
