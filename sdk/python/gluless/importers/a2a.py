@@ -22,8 +22,9 @@ mechanism, an entry in `capabilities.extensions`:
     {"uri": "https://gluless.dev/a2a/utility/v0.1",
      "params": {"skills": {"<skill id>": {"side_effects": "read", "cost": 1}}}}
 
-Transport: type "a2a", method "message/send", path = the skill id, servers =
-[card.url]. Auth is the skill's `security`, else the card's.
+Transport: type "a2a", method "message/send" (v0.3) or "SendMessage" (v1.0),
+path = the skill id, servers = [card.url] for v0.3, else the first JSONRPC entry
+of `supportedInterfaces`. Auth is the skill's `security`, else the card's.
 """
 
 from __future__ import annotations
@@ -56,6 +57,20 @@ def _declarations(card: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     return {}
 
 
+def _endpoint(card: Dict[str, Any]) -> "tuple[List[str], str]":
+    """The JSON-RPC endpoint and protocol version a card declares.
+
+    v0.3 cards name `url` and a top-level `protocolVersion`. v1.0 cards list
+    `supportedInterfaces`; the first JSONRPC interface is the endpoint.
+    """
+    if isinstance(card.get("url"), str) and card["url"]:
+        return [card["url"]], str(card.get("protocolVersion", ""))
+    for iface in card.get("supportedInterfaces") or []:
+        if isinstance(iface, dict) and iface.get("protocolBinding") == "JSONRPC" and isinstance(iface.get("url"), str):
+            return [iface["url"]], str(iface.get("protocolVersion", ""))
+    return [], str(card.get("protocolVersion", ""))
+
+
 class A2AImporter:
     def __init__(
         self,
@@ -78,7 +93,8 @@ class A2AImporter:
         digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         declared = _declarations(doc)
         card_security = doc.get("security") if isinstance(doc.get("security"), list) else []
-        servers = [doc["url"]] if isinstance(doc.get("url"), str) and doc["url"] else []
+        servers, protocol_version = _endpoint(doc)
+        method = "message/send" if protocol_version.startswith("0.") else "SendMessage"
 
         utilities: List[Utility] = []
         seen: Dict[str, str] = {}
@@ -132,7 +148,7 @@ class A2AImporter:
                     cost=cost,
                     transport=UtilityTransport(
                         type="a2a",
-                        method="message/send",
+                        method=method,
                         path=skill_id,
                         responses={"default": None},
                         servers=servers,
@@ -147,7 +163,7 @@ class A2AImporter:
                         "operation_id": skill_id,
                         "location": where,
                         "identity_source": identity_source,
-                        "protocol_version": str(doc.get("protocolVersion", "")),
+                        "protocol_version": protocol_version,
                         "side_effects_source": "extension" if "side_effects" in decl else "undeclared",
                     },
                 )

@@ -78,6 +78,33 @@ def test_fails_closed(doc, message):
         A2AImporter().import_card(doc)
 
 
-def test_the_http_resolver_refuses_an_a2a_utility():
-    with pytest.raises(ValueError, match="transport 'a2a'"):
-        UtilityResolver().resolve(skills()["ReleaseAgent.skills.release_status"])
+def test_a_skill_without_a_declared_server_is_refused_before_any_io():
+    utility = A2AImporter().import_card(json.dumps({"name": "x", "skills": [{"id": "go"}]}))[0]
+    with pytest.raises(ValueError, match="No A2A server declared"):
+        UtilityResolver(server_url="https://api.example").resolve(utility)
+
+
+def test_a_skill_is_sent_only_to_its_own_agent_with_its_own_headers():
+    binding = UtilityResolver(
+        server_url="https://api.example",
+        headers={"Authorization": "Bearer http-only"},
+        server_headers={"https://agents.example/a2a/release": {"Authorization": "Bearer agent-only"}},
+    ).resolve(skills()["ReleaseAgent.skills.release_status"])
+    assert (binding.server, binding.skill, binding.protocol_version) == (
+        "https://agents.example/a2a/release", "release-status", "0.3.0")
+    assert binding.method == "message/send"
+    assert binding.headers == {"Authorization": "Bearer agent-only"}
+
+
+def test_a_v1_card_names_its_jsonrpc_interface():
+    card = {
+        "name": "Ops",
+        "supportedInterfaces": [
+            {"url": "https://agents.example/grpc", "protocolBinding": "GRPC", "protocolVersion": "1.0"},
+            {"url": "https://agents.example/rpc", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"},
+        ],
+        "skills": [{"id": "restart"}],
+    }
+    u = A2AImporter().import_card(card)[0]
+    assert (u.transport.method, u.transport.servers) == ("SendMessage", ["https://agents.example/rpc"])
+    assert u.provenance["protocol_version"] == "1.0"
