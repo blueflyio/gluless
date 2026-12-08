@@ -2,7 +2,8 @@
 
 The test any GluLess runtime must pass to claim it implements IR v0.1. The
 files are language-neutral JSON; `sdk/python/tests/test_conformance.py` is the
-Python runtime's harness. A second runtime implements the same harness and must
+Python runtime's harness and `sdk/go/gluless/conformance_test.go` the Go
+runtime's. A second runtime implements the same harness and must
 pass the same files unchanged.
 
 Two families, named for the plan's authority tests:

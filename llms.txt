@@ -13,6 +13,7 @@
 
 - [gluless-specification](docs/gluless-specification.md): language / IR (not the product thesis)
 - [conformance v0.1](conformance/v0.1/README.md): SACT/DACT suite every runtime must pass
+- [Go runtime](sdk/go/README.md): second runtime, passes conformance v0.1
 - [connections-and-plugins](docs/connections-and-plugins.md): OpenAPI importer, registry, bindings
 
 ## Pack
