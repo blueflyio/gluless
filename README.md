@@ -54,7 +54,7 @@ Utilities with side effect `unknown` are denied unless a Limit names them.
 
 ### Utilities
 
-Stable capability ids from OpenAPI operations, MCP tools (`<Ns>.tools.<tool>`, annotations untrusted by default) and A2A agent skills (`<Ns>.skills.<skill>`, unknown effect unless declared). One Limit set governs all of them. Contracts name ids; the runtime binds transport, and executes OpenAPI over HTTP and MCP tools over Streamable HTTP (`pip install gluless[mcp]`) today.
+Stable capability ids from OpenAPI operations, MCP tools (`<Ns>.tools.<tool>`, annotations untrusted by default) and A2A agent skills (`<Ns>.skills.<skill>`, unknown effect unless declared). One Limit set governs all of them. Contracts name ids; the runtime binds transport, and executes all three: OpenAPI over HTTP, MCP tools over Streamable HTTP (`gluless[mcp]`) and A2A skills over JSON-RPC (`gluless[a2a]`).
 
 ### Example
 
@@ -86,11 +86,11 @@ Intent → .glu / IR → Runtime
   RESOLVE   OpenAPI → UtilityRegistry / bind declared ids
   FILTER    Goal-relevant candidates
   AUTHORIZE Limits (last match wins)
-  EXECUTE   Permitted Utilities (OpenAPI over HTTP, MCP tools/call)
+  EXECUTE   Permitted Utilities (OpenAPI over HTTP, MCP tools/call, A2A SendMessage)
   VERIFY    Evidence + goal predicate → Result
 ```
 
-Shipped EXECUTE: OpenAPI over HTTP, and MCP `tools/call` over Streamable HTTP through the upstream MCP SDK, sent only to the tool's own declared server with that server's own headers. A2A execution is not shipped.
+Shipped EXECUTE: OpenAPI over HTTP, and MCP `tools/call` over Streamable HTTP through the upstream MCP SDK, and A2A `SendMessage` (v1.0, or `message/send` for v0.3 agents) through the upstream A2A SDK. MCP and A2A calls go only to the server their source declared, with that server's own headers. A2A names the skill through the GluLess A2A extension (`metadata[<extension uri>].skill`).
 
 Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 
@@ -104,7 +104,7 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | Canonical IR schema (`api/contract.schema.json`, generated from `models.py`) | **Done** |
 | OpenAPI Utility importer | **Done** |
 | MCP Utility importer (`tools/list`) | **Done** (import, Limits and execution over Streamable HTTP) |
-| A2A Utility importer (Agent Card) | **Done** (import and Limits; no A2A execution binding yet) |
+| A2A Utility importer (Agent Card) | **Done** (import, Limits and execution over JSON-RPC, v1.0 and v0.3) |
 | Limits evaluator (last match wins) | **Done** |
 | HTTP executor + SHA-256 evidence digests | **Done** |
 | CLI `gluless prove` + pack check `assets/scripts/checks/gluless-check` | **Done** |
@@ -112,7 +112,7 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | Vertical: `ServicesHealthy` (mock + pytest) | **Done** (Phase 2) |
 | GitLab Goal / OpenAPI utility projection | **Blocked** (Phase 3) |
 
-Honest gaps: A2A execution binding (imported skills are authorized but not yet sent), planner beyond first READ/MUTATION.
+Honest gaps: planner beyond first READ/MUTATION.
 
 ---
 
