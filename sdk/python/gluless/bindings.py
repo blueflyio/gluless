@@ -89,6 +89,10 @@ def _parse_body(raw: bytes) -> Any:
         return text
 
 
+#: Transport families this resolver can execute over HTTP.
+EXECUTABLE_TRANSPORTS = ("openapi",)
+
+
 class UtilityResolver:
     """
     Resolves a semantic Utility to an ExecutableBinding.
@@ -112,6 +116,10 @@ class UtilityResolver:
 
     def resolve(self, utility: Utility) -> ExecutableBinding:
         t = utility.transport
+        if t.type not in EXECUTABLE_TRANSPORTS:
+            # Imported but not executable here (e.g. 'mcp', 'a2a'): refuse before
+            # any I/O rather than send a tools/call as an HTTP method.
+            raise ValueError(f"No executable binding for transport '{t.type}' (utility {utility.id})")
         server = self.server_url or (t.servers[0] if t.servers else None)
         if not server:
             raise ValueError(f"No server URL for utility {utility.id}: pass server_url or declare servers in the source")

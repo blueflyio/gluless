@@ -1,0 +1,90 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "allow Svc.service.read",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "deny Ops.tools.*",
+        "id": "l1"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "Restart the service via an MCP tool.",
+        "id": "Ops.tools.restart_service",
+        "name": "tools.restart_service",
+        "namespace": "Ops",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "tools/call",
+          "path": "restart-service",
+          "request_body": {
+            "type": "object"
+          },
+          "responses": {
+            "default": null
+          },
+          "type": "mcp"
+        },
+        "type": "mutation"
+      }
+    ]
+  },
+  "description": "OpenAPI and MCP Utilities in one contract under one Limit set; a prefix selector over MCP tools resolves.",
+  "expect": "accept",
+  "name": "accept-mcp-utility"
+}
