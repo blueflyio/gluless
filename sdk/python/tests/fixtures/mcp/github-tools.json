@@ -1,0 +1,34 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "tools": [
+      {
+        "name": "get_issue",
+        "title": "Get issue",
+        "description": "Read one issue.",
+        "inputSchema": {"type": "object", "properties": {"owner": {"type": "string"}, "repo": {"type": "string"}, "number": {"type": "integer"}}, "required": ["owner", "repo", "number"]},
+        "outputSchema": {"type": "object", "properties": {"state": {"type": "string"}}, "required": ["state"]},
+        "annotations": {"readOnlyHint": true}
+      },
+      {
+        "name": "add-issue-comment",
+        "description": "Comment on an issue.",
+        "inputSchema": {"type": "object", "properties": {"body": {"type": "string"}}},
+        "annotations": {"readOnlyHint": false, "destructiveHint": false}
+      },
+      {
+        "name": "delete_branch",
+        "description": "Delete a branch.",
+        "inputSchema": {"type": "object"},
+        "annotations": {"destructiveHint": true}
+      },
+      {
+        "name": "issues.close",
+        "description": "Close an issue.",
+        "inputSchema": {"type": "object"},
+        "_meta": {"dev.gluless/side-effects": "update", "dev.gluless/cost": 2}
+      }
+    ]
+  }
+}

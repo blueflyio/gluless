@@ -54,7 +54,7 @@ Utilities with side effect `unknown` are denied unless a Limit names them.
 
 ### Utilities
 
-Stable capability ids (OpenAPI operations today; MCP / A2A planned). Contracts name ids; the runtime binds transport.
+Stable capability ids from OpenAPI operations and MCP tools (`<Ns>.tools.<tool>`, annotations untrusted by default; A2A planned). One Limit set governs all of them. Contracts name ids; the runtime binds transport, and executes OpenAPI over HTTP today.
 
 ### Example
 
@@ -103,6 +103,7 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | `.glu` parser → `models.py` IR | **Done** (syntax only; no semantic validator) |
 | Canonical IR schema (`api/contract.schema.json`, generated from `models.py`) | **Done** |
 | OpenAPI Utility importer | **Done** |
+| MCP Utility importer (`tools/list`) | **Done** (import and Limits; no MCP execution binding yet) |
 | Limits evaluator (last match wins) | **Done** |
 | HTTP executor + SHA-256 evidence digests | **Done** |
 | CLI `gluless prove` + pack `scripts/gluless-check` | **Done** |
