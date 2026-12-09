@@ -1,8 +1,10 @@
-# GluLess code scanning (GitHub CodeQL). Upstream actions only.
+# GluLess security gates (GitHub CodeQL and dependency review). Upstream actions only.
 #
-# Uploads SARIF to the repository's code scanning alerts for every pull
+# CodeQL uploads SARIF to the repository's code scanning alerts for every pull
 # request and every push to main and release/v*. Python is the reference
 # runtime, Go the second runtime; actions covers the workflows themselves.
+# Dependency review fails a pull request that adds a dependency with a known
+# high or critical vulnerability (Python, Go and Actions manifests).
 
 name: codeql
 
@@ -44,3 +46,12 @@ jobs:
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
