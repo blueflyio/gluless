@@ -15,13 +15,14 @@ A declarative acceptance contract with four authored parts:
 
 Standalone `limits { … }` blocks are supported by the parser.
 
-## Computational pipeline (shipped MVP)
+## Computational pipeline
 
 ```text
 .glu → parse → IR (models.py)
-     → OpenAPI import → UtilityRegistry
+     → static validation (validate.py)
+     → import OpenAPI / MCP / A2A → Utilities
      → authorize (Limits)
-     → execute (HTTP binding)
+     → execute (HTTP binding; MCP and A2A through upstream SDKs)
      → verify (evidence + goal) → Result
 ```
 
@@ -78,7 +79,7 @@ Today: OpenAPI operations annotated with:
 x-gluless-name: Monitoring.services.list
 x-gluless-type: read          # read | mutation
 x-gluless-side-effects: none  # none | create | update | delete | external_message | unknown
-x-gluless-exclude: true       # omit from registry
+x-gluless-exclude: true       # do not import
 ```
 
 Three importers produce the same Utility IR, so one Limit set decides across all of them:
@@ -121,7 +122,7 @@ observation it judged; every evidence record carries `provenance.contract_ref`
 
 ## Evidence & Result
 
-Evidence clauses in the Goal (e.g. `response.status == 200`, `services observed`) are evaluated after execution.
+Evidence clauses in the Goal (e.g. `response.status == 200`, `exists services`) are evaluated after execution. A clause outside the goal language fails static validation, so `prove` stops at PARSE.
 
 ### Response validation
 

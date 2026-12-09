@@ -1,6 +1,7 @@
 # GluLess — Status & Plan
 
 Product thesis (one place): [README.md](../README.md). This file is the phased plan only.
+Work state (open, blocked, closed) lives in the hq Beads under `blu-chf`; this file mirrors status and never replaces them.
 
 ## Done before the Dec 7 plan
 
@@ -17,11 +18,11 @@ README curation (ship-accurate entry) is also done.
 
 | Phase | Gate | Acceptance | Status |
 |-------|------|------------|--------|
-| **0** | G0 | IR v0.1 frozen as the public contract, evidence policy type, conformance suite v0.1 (SACT/DACT) green, `v0.1.0` tagged | Done on `release/v0.1.x` (#15, #17). Final `v0.1.0` is cut by the Stamp release button on `main` |
-| **1** | G1 | Response validation, evidence policy evaluation, approval resume bound to the contract digest, budgets as Limits, goal language; vertical slice green against the pinned Gas City Supervisor API subset with an approval round-trip | Done on `release/v0.1.x` (#15, #16, #18) |
-| 2 | G2 | Production run in Factory via `pack/formulas/gluless-prove` | Repo side done (#24 and the prover PR): native pack, formula, check, supervisor contract. The live Factory run is the server agent handoff below |
-| 3 | G3 | OpenAPI, MCP and A2A Utilities under one Limit set | Import side done (#23, #25): one Limit set decides across all three. MCP and A2A execution bindings done: all three families execute under one Limit set. Met in repo |
-| **4** | G4 | A second runtime passes conformance v0.1 | Met in repo: the Go runtime (`sdk/go`) passes all 22 SACT and 25 DACT files unchanged, and its contract and approval digests are byte-identical to the Python runtime. It executes OpenAPI; MCP and A2A are refused before any call, as conformance allows |
+| **0** | G0 | IR v0.1 frozen as the public contract, evidence policy type, conformance suite v0.1 (SACT/DACT) green, `v0.1.0` tagged | Met: `v0.1.0` released (#15, #17) |
+| **1** | G1 | Response validation, evidence policy evaluation, approval resume bound to the contract digest, budgets as Limits, goal language; vertical slice green against the pinned Gas City Supervisor API subset with an approval round-trip | Met (#15, #16, #18) |
+| **2** | G2 | Production run in Factory via `pack/formulas/gluless-prove` | Repo side done (#24 and the prover PR): native pack, formula, check, supervisor contract. The live Factory run is the server agent handoff below |
+| **3** | G3 | OpenAPI, MCP and A2A Utilities under one Limit set | Met: import (#23, #25) and execution (#27, #28); one Limit set decides across all three |
+| **4** | G4 | A second runtime passes conformance v0.1 | Met (#33): the Go runtime (`sdk/go`) passes all 22 SACT and 25 DACT files unchanged, and its contract and approval digests are byte-identical to the Python runtime. It executes OpenAPI; MCP and A2A are refused before any call, as conformance allows |
 
 Rules that hold across phases: the planner stays trivial; no new transport,
 policy engine, scheduler or secrets system; reuse upstream before writing new.
@@ -31,15 +32,16 @@ Release flow: see [RELEASING.md](RELEASING.md).
 
 ## Beads
 
-Filed in the hq store with `parent=blu-chf` metadata. The G0 and G1 beads are
-closed. Open:
+Filed in the hq store with `parent=blu-chf` metadata. This table maps each
+bead to the work that delivered it; the bead store holds its state.
 
 | Bead | Work | Owner | Gate | Delivered by |
 |------|------|-------|------|--------------|
-| hq-a2ps3 | Release flow, closes after `v0.1.0` is stamped | refinery | G0 | #17, then Stamp release |
-| hq-ja9f4 | MCP Utility importer | foundry | G3 | #23 |
-| hq-8gk6r | A2A Utility importer | foundry | G3 | #25 |
-| hq-5sfao | G2 Factory run via `gluless-prove` | refinery | G2 | #24, the prover PR, then the run below |
+| hq-a2ps3 | Release flow | refinery | G0 | #17, then the `v0.1.0` stamp |
+| hq-ja9f4 | MCP Utility importer | foundry | G3 | #23, #27 |
+| hq-8gk6r | A2A Utility importer | foundry | G3 | #25, #28 |
+| hq-5sfao | G2 Factory run via `gluless-prove` | refinery | G2 | #24, the prover PR, then the run below (blocked by hq-2fa9j) |
+| hq-naiya | Protect `release/v0.1.x`, turn off auto-delete of head branches | devops | release flow | repo admin |
 
 ## G2 Factory run (server agent handoff)
 
@@ -72,8 +74,9 @@ Owner: refinery. Bead: hq-5sfao.
 
 ## Later
 
-- GitLab Goal: blocked until a GitLab OpenAPI (or MCP) Utility surface exists in-repo; no shell or `glab` glue.
+- GitLab Goal: waits for a GitLab OpenAPI or MCP Utility surface to import; no shell or `glab` glue.
 - Planner beyond "first READ / first MUTATION" stays out until a gate needs it.
+- IR v0.2: only when a change needs it. The frozen v0.1 schema still names the removed YAML compiler in the Contract description; that text changes with the next IR version.
 
 ## Out of scope
 
