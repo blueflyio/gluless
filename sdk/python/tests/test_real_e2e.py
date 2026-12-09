@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from gluless.compiler import GluLessCompiler
 from gluless.importers.openapi import OpenAPIImporter
+from gluless.parser import parse
 from gluless.runtime import GluLessRuntime
 
 # Shared mutable state for the mock server to simulate state transitions
@@ -72,6 +72,13 @@ def monitoring_utilities():
     importer = OpenAPIImporter()
     return importer.import_spec(spec_content)
 
+def bind(source: str, utilities) -> Any:
+    """Parse a .glu contract and bind its utility names to the imported Monitoring utilities."""
+    by_id = {u.id: u for u in utilities}
+    contract = parse(source)
+    return contract.model_copy(update={"utilities": [by_id[u.id] for u in contract.utilities]})
+
+
 # Response transformer mapping list representation to target format
 def monitoring_transformer(utility_id: str, body: Any) -> dict:
     if utility_id == "Monitoring.services.list" and isinstance(body, list):
@@ -85,22 +92,22 @@ def monitoring_transformer(utility_id: str, body: Any) -> dict:
 # TEST 1 — Denied Mutation
 def test_denied_mutation(mock_api_server, monitoring_utilities):
     # Setup contract that explicitly denies nudging
-    contract_yaml = """
-    id: test-denied-contract
-    goals:
-      - id: target-blucity-healthy
-        expression: cities.blucity.health == healthy
+    contract_glu = """goal test_denied_contract {
+    target:
+        cities.blucity.health == healthy
+
     limits:
-      - id: block-nudge
-        action_pattern: deny nudge
+        deny nudge
+
     utilities:
-      - Monitoring.services.list
-      - Monitoring.sessions.nudge
-    """
+        Monitoring.services.list
+        Monitoring.sessions.nudge
+}
+"""
     # Reset mock state
     MOCK_SERVER_STATE["cities"][0]["status"] = "degraded"
 
-    contract = GluLessCompiler.compile_yaml(contract_yaml, available_utilities=monitoring_utilities)
+    contract = bind(contract_glu, monitoring_utilities)
 
     runtime = GluLessRuntime(
         contract=contract,
@@ -130,22 +137,22 @@ def test_denied_mutation(mock_api_server, monitoring_utilities):
 # TEST 2 — Allowed Mutation
 def test_allowed_mutation(mock_api_server, monitoring_utilities):
     # Setup contract that explicitly allows nudging
-    contract_yaml = """
-    id: test-allowed-contract
-    goals:
-      - id: target-blucity-healthy
-        expression: cities.blucity.health == healthy
+    contract_glu = """goal test_allowed_contract {
+    target:
+        cities.blucity.health == healthy
+
     limits:
-      - id: permit-nudge
-        action_pattern: allow nudge
+        allow nudge
+
     utilities:
-      - Monitoring.services.list
-      - Monitoring.sessions.nudge
-    """
+        Monitoring.services.list
+        Monitoring.sessions.nudge
+}
+"""
     # Reset mock server state
     MOCK_SERVER_STATE["cities"][0]["status"] = "degraded"
 
-    contract = GluLessCompiler.compile_yaml(contract_yaml, available_utilities=monitoring_utilities)
+    contract = bind(contract_glu, monitoring_utilities)
     runtime = GluLessRuntime(
         contract=contract,
         thread_id="thread-test-2",
@@ -171,19 +178,19 @@ def test_allowed_mutation(mock_api_server, monitoring_utilities):
 # TEST 3 — HTTP Success Does Not Prove Goal Satisfaction
 def test_http_success_does_not_satisfy_goal(mock_api_server, monitoring_utilities):
     # Setup contract
-    contract_yaml = """
-    id: test-http-success-contract
-    goals:
-      - id: target-blucity-healthy
-        expression: cities.blucity.health == healthy
+    contract_glu = """goal test_http_success_contract {
+    target:
+        cities.blucity.health == healthy
+
     limits:
-      - id: permit-nudge
-        action_pattern: allow nudge
+        allow nudge
+
     utilities:
-      - Monitoring.services.list
-      - Monitoring.sessions.nudge
-    """
-    contract = GluLessCompiler.compile_yaml(contract_yaml, available_utilities=monitoring_utilities)
+        Monitoring.services.list
+        Monitoring.sessions.nudge
+}
+"""
+    contract = bind(contract_glu, monitoring_utilities)
 
     # Create custom mock server that returns 200 OK on nudge but keeps state degraded
     class BrokenStateHandler(BaseHTTPRequestHandler):
@@ -240,22 +247,22 @@ def test_http_success_does_not_satisfy_goal(mock_api_server, monitoring_utilitie
 
 # TEST 4 — Read-back satisfies Goal & TEST 5 — Evidence verification
 def test_readback_and_evidence(mock_api_server, monitoring_utilities):
-    contract_yaml = """
-    id: test-e2e-evidence-contract
-    goals:
-      - id: target-blucity-healthy
-        expression: cities.blucity.health == healthy
+    contract_glu = """goal test_e2e_evidence_contract {
+    target:
+        cities.blucity.health == healthy
+
     limits:
-      - id: permit-all
-        action_pattern: allow *
+        allow *
+
     utilities:
-      - Monitoring.services.list
-      - Monitoring.sessions.nudge
-    """
+        Monitoring.services.list
+        Monitoring.sessions.nudge
+}
+"""
     # Reset mock state
     MOCK_SERVER_STATE["cities"][0]["status"] = "degraded"
 
-    contract = GluLessCompiler.compile_yaml(contract_yaml, available_utilities=monitoring_utilities)
+    contract = bind(contract_glu, monitoring_utilities)
     runtime = GluLessRuntime(
         contract=contract,
         thread_id="thread-test-45",
@@ -283,7 +290,7 @@ def test_readback_and_evidence(mock_api_server, monitoring_utilities):
     state_evidence = [ev for ev in res.evidence if ev.kind == "state_observation"][-1]
     assert state_evidence.claim["cities"]["blucity"]["health"] == "healthy"
     assert state_evidence.provenance["run"] == "run-test-45"
-    assert state_evidence.provenance["contract"] == "test-e2e-evidence-contract"
+    assert state_evidence.provenance["contract"] == contract.id
 
     # Verify SHA-256 digest consistency
     import hashlib
