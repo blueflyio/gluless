@@ -14,7 +14,9 @@ Exit status follows the Formula v2 check contract:
   0   the Goals hold with the required evidence
   75  EX_TEMPFAIL: the bead store or the API could not be reached; no verdict,
       so Gas City re-runs without spending an attempt
-  2   the check cannot run (missing input); a verdict, never retried for free
+  78  EX_CONFIG: the check cannot run as configured (missing contract, OpenAPI or
+      base_url); the step stays open and no attempt is spent. The check never
+      proves against the built-in mock: a mock verdict is not acceptance evidence
   1   any other "not yet"
 """
 
@@ -30,6 +32,7 @@ from typing import Dict, List, Optional
 from gluless import cli
 
 EX_TEMPFAIL = cli.EX_TEMPFAIL
+EX_CONFIG = cli.EX_CONFIG
 METADATA_KEYS = {
     "contract": "gluless.contract",
     "openapi": "gluless.openapi",
@@ -91,7 +94,9 @@ def prove_argv(inputs: Dict[str, str], pack_root: Path) -> List[str]:
     if inputs.get("inputs", "").strip():
         argv += ["--inputs", inputs["inputs"]]
     base_url = inputs.get("base_url", "").strip()
-    argv += ["--base-url", base_url] if base_url else ["--mock"]
+    if not base_url:
+        raise ValueError("no base_url: set the formula var 'base_url'; the check never proves against the mock")
+    argv += ["--base-url", base_url]
     return argv
 
 
@@ -107,5 +112,5 @@ def main(pack_root: Path, environ: Optional[Dict[str, str]] = None) -> int:
         argv = prove_argv(inputs, pack_root)
     except ValueError as e:
         print(f"gluless-check: {e}", file=sys.stderr)
-        return 2
+        return EX_CONFIG
     return cli.main(argv)

@@ -33,6 +33,8 @@ ENV_INPUTS = "GLULESS_INPUTS"
 #: sysexits EX_TEMPFAIL. The API could not be reached, so there is no verdict.
 #: Gas City's Formula v2 check lane re-runs this without spending an attempt.
 EX_TEMPFAIL = 75
+# Formula v2: the check cannot run as configured; no attempt is spent.
+EX_CONFIG = 78
 #: Statuses that mean the API was not there to answer, not that it said no.
 _UNAVAILABLE = (502, 503, 504)
 
@@ -223,7 +225,7 @@ def _build_parser() -> argparse.ArgumentParser:
     prove_p.add_argument(
         "--mock",
         action="store_true",
-        help="Use an ephemeral all-healthy Monitoring mock (default when --base-url is empty)",
+        help="Use the ephemeral all-healthy Monitoring demo mock. Never implied: an empty --base-url is a config error",
     )
     return parser
 
@@ -233,29 +235,33 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command == "prove":
         if not args.contract:
             print(f"missing --contract or ${ENV_CONTRACT}", file=sys.stderr)
-            return 2
+            return EX_CONFIG
         if not args.openapi:
             print(f"missing --openapi or ${ENV_OPENAPI}", file=sys.stderr)
-            return 2
+            return EX_CONFIG
         contract_path = Path(args.contract).expanduser().resolve()
         openapi_path: Any = args.openapi
         if not contract_path.is_file():
             print(f"contract not found: {contract_path}", file=sys.stderr)
-            return 2
+            return EX_CONFIG
         if not openapi_path.startswith(("http://", "https://")):
             openapi_path = Path(openapi_path).expanduser().resolve()
             if not openapi_path.is_file():
                 print(f"openapi not found: {openapi_path}", file=sys.stderr)
-                return 2
+                return EX_CONFIG
         try:
             inputs = json.loads(args.inputs) if args.inputs.strip() else {}
         except ValueError:
             inputs = None
         if not isinstance(inputs, dict) or not all(isinstance(v, dict) for v in inputs.values()):
             print('--inputs must be a JSON object of {"<utility id>": {...}}', file=sys.stderr)
-            return 2
+            return EX_CONFIG
         base_url = args.base_url.strip() or None
-        return prove(contract_path, openapi_path, base_url, use_mock=bool(args.mock) or base_url is None, inputs=inputs)
+        if base_url is None and not args.mock:
+            # Fail closed: an empty base URL never falls back to the all-healthy mock.
+            print(f"missing --base-url or ${ENV_BASE_URL}; pass --mock explicitly for the demo mock", file=sys.stderr)
+            return EX_CONFIG
+        return prove(contract_path, openapi_path, base_url, use_mock=bool(args.mock), inputs=inputs)
     return 2
 
 

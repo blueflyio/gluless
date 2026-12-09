@@ -17,7 +17,7 @@ description = "JSON object of Utility inputs, {\"<utility id>\": {\"<param>\": v
 default = ""
 
 [vars.base_url]
-description = "API base URL including any version prefix, e.g. http://127.0.0.1:8000/v0. Empty means the prover's ephemeral all-healthy mock."
+description = "API base URL including any version prefix, e.g. http://127.0.0.1:8000/v0. Required: an empty value is a config error (exit 78), never the demo mock."
 default = ""
 
 [[steps]]

@@ -41,16 +41,33 @@ def bd_on_path(tmp_path, monkeypatch):
     return install
 
 
-def test_env_inputs_with_pack_defaults_prove_against_the_mock(capsys):
-    assert gascity_check.main(PACK_ROOT, environ={}) == 0
+def test_no_base_url_never_proves_against_the_mock(capsys):
+    # A mock verdict is not acceptance evidence: without a base_url the check
+    # cannot run as configured (Formula v2 exit 78), it never says PROVEN=YES.
+    assert gascity_check.main(PACK_ROOT, environ={}) == gascity_check.EX_CONFIG
+    captured = capsys.readouterr()
+    assert "PROVEN=YES" not in captured.out
+    assert "base_url" in captured.err
+
+
+def test_env_inputs_with_pack_defaults_prove_against_an_explicit_api(capsys):
+    base_url, server, _ = cli._start_mock()
+    try:
+        assert gascity_check.main(PACK_ROOT, environ={cli.ENV_BASE_URL: base_url}) == 0
+    finally:
+        server.shutdown()
     assert "PROVEN=YES" in capsys.readouterr().out
 
 
 def test_bead_metadata_is_the_input_under_gas_city(bd_on_path, capsys):
-    bd_on_path({"gluless.contract": str(CONTRACT), "gluless.openapi": str(OPENAPI), "gluless.base_url": ""})
+    base_url, server, _ = cli._start_mock()
+    bd_on_path({"gluless.contract": str(CONTRACT), "gluless.openapi": str(OPENAPI), "gluless.base_url": base_url})
     # Operator env is ignored once a bead is being judged: the sandbox never passes it.
     environ = {"GC_BEAD_ID": "x-1", "GLULESS_CONTRACT": "/nonexistent.glu"}
-    assert gascity_check.main(PACK_ROOT, environ=environ) == 0
+    try:
+        assert gascity_check.main(PACK_ROOT, environ=environ) == 0
+    finally:
+        server.shutdown()
     assert "PROVEN=YES" in capsys.readouterr().out
 
 
@@ -90,7 +107,7 @@ def test_unavailable_api_is_an_infrastructure_outcome():
 def test_a_pack_outside_a_checkout_needs_the_openapi_var(tmp_path, capsys):
     pack = tmp_path / "pack"
     (pack / "assets" / "contracts").mkdir(parents=True)
-    assert gascity_check.main(pack, environ={}) == 2
+    assert gascity_check.main(pack, environ={}) == gascity_check.EX_CONFIG
     assert "openapi" in capsys.readouterr().err
 
 

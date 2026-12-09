@@ -137,7 +137,7 @@ cd sdk/go && go test ./...
 
 - Only CLI subcommand today: **`prove`**.
 - Parse in code: `from gluless import parse, parse_file`.
-- `--mock` / empty `--base-url` → ephemeral all-healthy Monitoring mock.
+- `--mock` → ephemeral all-healthy Monitoring demo mock. Never implied: an empty `--base-url` exits 78.
 - Live API: `GLULESS_BASE_URL` / `--base-url`.
 
 Pack check inputs: under Gas City, the formula vars `contract`, `openapi` and

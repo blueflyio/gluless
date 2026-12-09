@@ -60,9 +60,21 @@ def _check(recipe, env):
 
 
 def test_the_resolved_check_proves_in_the_check_sandbox(recipe, tmp_path):
-    run = _check(recipe, _sandbox(tmp_path, {"gluless.contract": "", "gluless.openapi": "", "gluless.base_url": ""}))
+    from gluless import cli
+
+    base_url, server, _ = cli._start_mock()
+    try:
+        run = _check(recipe, _sandbox(tmp_path, {"gluless.contract": "", "gluless.openapi": "", "gluless.base_url": base_url}))
+    finally:
+        server.shutdown()
     assert run.returncode == 0, run.stdout + run.stderr
     assert "PROVEN=YES" in run.stdout
+
+
+def test_an_empty_base_url_is_exit_78_in_the_check_sandbox(recipe, tmp_path):
+    run = _check(recipe, _sandbox(tmp_path, {"gluless.contract": "", "gluless.openapi": "", "gluless.base_url": ""}))
+    assert run.returncode == 78, run.stdout + run.stderr
+    assert "PROVEN=YES" not in run.stdout
 
 
 def test_an_unreachable_api_is_exit_75_in_the_check_sandbox(recipe, tmp_path):

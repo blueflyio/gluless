@@ -22,6 +22,6 @@ except ImportError:
         import gluless.gascity_check as check
     except ImportError as e:
         print(f"gluless-check: install gluless for {sys.executable}: {e}", file=sys.stderr)
-        sys.exit(2)
+        sys.exit(78)  # Formula v2: cannot run as configured
 
 sys.exit(check.main(PACK_ROOT))

@@ -33,11 +33,11 @@ environment, so operator env vars do not reach it. The formula writes its vars
 onto the step as `gluless.contract`, `gluless.openapi` and `gluless.base_url`
 metadata; the check reads them from the bead it judges (`bd show $GC_BEAD_ID
 --json`) and passes them to the prover as argv, never through a shell. Empty
-values mean the pack defaults: the services-healthy contract against an
-ephemeral mock.
+contract and openapi mean the pack defaults; an empty base_url is a config
+error (exit 78). The check never proves against the demo mock.
 
 Exit status: `0` proven, `75` the API or bead store could not be reached (no
-verdict, attempt not spent), anything else is "not yet". The check only reads.
+verdict, attempt not spent), `78` cannot run as configured (step stays open), anything else is "not yet". The check only reads.
 
 Requirement on the host: the `python3` on the check lane's PATH
 (`/usr/local/bin:/usr/bin:/bin`) must import `gluless`, either installed or from
