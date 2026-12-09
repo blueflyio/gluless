@@ -9,6 +9,7 @@ pack/
   formulas/gluless-prove.toml           Formula v2, one checked step
   assets/scripts/checks/gluless-check   check.exec entrypoint (python3)
   assets/contracts/services-healthy.glu default contract
+  assets/contracts/supervisor-healthy.glu Gas City supervisor contract (G2)
   assets/prompts/prove.md               step description
 ```
 
@@ -16,7 +17,7 @@ Import it; do not add `[[gluless]]` to `city.toml`:
 
 ```toml
 [imports.gluless]
-source = "https://github.com/blueflyio/gluless/tree/main/pack"
+source = "https://github.com/blueflyio/gluless/tree/v0.1.0/pack"
 ```
 
 Run it:

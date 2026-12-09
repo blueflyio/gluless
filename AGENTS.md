@@ -17,8 +17,10 @@ sdk/go/gluless/       Second runtime (Go), held to conformance v0.1
 api/openapi.yaml      Example OpenAPI (x-gluless-* annotations)
 api/contract.schema.json  Canonical IR JSON Schema (GENERATED from models.py)
 pack/                 Gas City pack + Formula gluless-prove
+conformance/v0.1/     SACT/DACT suite every runtime must pass
 docs/PLAN.md          Phased status (only plan doc)
 docs/gluless-specification.md   Language / IR reference
+docs/RELEASING.md     Feature -> release (dev tag) -> main (pre-release) -> Stamp release
 ```
 
 ## Rules
@@ -27,7 +29,7 @@ docs/gluless-specification.md   Language / IR reference
 2. Prefer DELETE → CONFIGURE → COMPOSE → REUSE → EXTEND → CREATE.
 3. Prefer named Utilities (`Monitoring.services.list`) over shell/filesystem glue.
 4. Semantic changes: failing test first, then smallest fix, then suite green.
-5. Update README / PLAN when ship status or blockers change.
+5. Update README / PLAN when ship status or blockers change. Work state lives in the hq Beads under `blu-chf`.
 6. Report evidence (`GOAL=`, `UTILITY=`, `LIMITS_CHECKED=`, `RESULT=`, `EVIDENCE=`), not confidence.
 7. Do not fork Gas City; do not add `[[gluless]]` to `city.toml`; GluLess is not a Formula.
 

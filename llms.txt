@@ -1,11 +1,12 @@
 # GluLess
 
-> Executable acceptance contracts: Goal · Limits · Utilities. Proven done — not glue.
+> Executable acceptance contracts: Goal, Limits, Utilities. Proven done, not glue.
 
 ## Core
 
 - [README](README.md): concept, how it works, status, non-goals
-- [PLAN](docs/PLAN.md): phased done / next / blockers / acceptance
+- [PLAN](docs/PLAN.md): phases, gates, beads, the G2 Factory handoff
+- [RELEASING](docs/RELEASING.md): feature to release (dev tag) to main (pre-release) to Stamp release
 - [OWNERSHIP](OWNERSHIP.md): owns / does not own / extension boundary
 - [AGENTS](AGENTS.md): agent operating contract
 

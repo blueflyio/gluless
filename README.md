@@ -63,7 +63,7 @@ Stable capability ids from OpenAPI operations, MCP tools (`<Ns>.tools.<tool>`, a
 ```glu
 goal ServicesHealthy {
     target:
-        services.healthy == true
+        all services: status == healthy
 
     limits:
         deny *
@@ -75,7 +75,7 @@ goal ServicesHealthy {
     evidence:
         response.status == 200
         response.schema valid
-        services observed
+        exists services
 }
 ```
 
@@ -83,8 +83,8 @@ goal ServicesHealthy {
 
 ```text
 Intent → .glu / IR → Runtime
-  RESOLVE   OpenAPI → UtilityRegistry / bind declared ids
-  FILTER    Goal-relevant candidates
+  RESOLVE   Import OpenAPI / MCP / A2A → Utilities; bind declared ids
+  VALIDATE  Static checks (selectors, goals, evidence, budgets) before any call
   AUTHORIZE Limits (last match wins)
   EXECUTE   Permitted Utilities (OpenAPI over HTTP, MCP tools/call, A2A SendMessage)
   VERIFY    Evidence + goal predicate → Result
@@ -98,29 +98,22 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 
 ## Status
 
+`v0.1.0` is released (IR v0.1 frozen). Gates G0, G1, G3 and G4 are met; G2 waits on the live Factory run. Detail: [docs/PLAN.md](docs/PLAN.md).
+
 | Capability | State |
 |------------|--------|
-| `.glu` parser → `models.py` IR | **Done** (syntax only; no semantic validator) |
-| Canonical IR schema (`api/contract.schema.json`, generated from `models.py`) | **Done** |
-| OpenAPI Utility importer | **Done** |
-| MCP Utility importer (`tools/list`) | **Done** (import, Limits and execution over Streamable HTTP) |
-| A2A Utility importer (Agent Card) | **Done** (import, Limits and execution over JSON-RPC, v1.0 and v0.3) |
-| Limits evaluator (last match wins) | **Done** |
-| HTTP executor + SHA-256 evidence digests | **Done** |
-| CLI `gluless prove` + pack check `assets/scripts/checks/gluless-check` | **Done** |
-| Pack + Formula `gluless-prove` | **Done** |
-| Vertical: `ServicesHealthy` (mock + pytest) | **Done** (Phase 2) |
-| GitLab Goal / OpenAPI utility projection | **Blocked** (Phase 3) |
+| `.glu` parser and static validator (`validate.py`) → IR | Done |
+| Canonical IR schema (`api/contract.schema.json`, generated, frozen at v0.1.0) | Done |
+| Utility importers: OpenAPI, MCP (`tools/list`), A2A (Agent Card) | Done, one Limit set across all three |
+| Execution: OpenAPI over HTTP; MCP and A2A through the upstream SDKs | Done |
+| Limits (last match wins), approvals bound to the contract digest, budgets | Done |
+| Goal language, response validation, evidence policy | Done |
+| CLI `gluless prove` and pack check, run through the runtime | Done |
+| Conformance suite v0.1 (22 SACT, 25 DACT) | Done |
+| Second runtime (Go, `sdk/go`) passing conformance v0.1 | Done (OpenAPI; refuses MCP and A2A before any call) |
+| Production run in Factory via `gluless-prove` (G2) | Waiting on the Factory deploy |
 
-Honest gaps: planner beyond first READ/MUTATION.
-
----
-
-## Plan
-
-See **[docs/PLAN.md](docs/PLAN.md)** for phases, acceptance criteria, and blockers.
-
-Next operator-visible slice: Phase 3 — a GitLab-shaped Goal under Limits — blocked until a GitLab OpenAPI (or equivalent) Utility surface exists to import. Do not invent glue to fake it.
+The planner stays trivial on purpose: observe with the first read, propose the first mutation.
 
 ---
 

@@ -8,18 +8,19 @@ GluLess is an agent-native executable contract language and runtime designed to 
 
 * Authoritative definition of the GluLess agent-native contract language and specifications.
 * The canonical GluLess Intermediate Representation (IR) schema.
-* The core parser, compiler, and validator translating `.glu` contracts to IR.
-* Standard runtime interfaces (Parser, Validator, Importer, Resolver, Evaluator, Planner, Executor, Observer, EventSink, EvidenceStore).
-* The OpenAPI importer and HTTP execution adapter.
+* The `.glu` parser and the static validator that turn contracts into IR.
+* The runtime loop: authorize, execute, re-observe, evaluate goals and evidence, with a trivial planner (first read, first mutation).
+* The conformance suite v0.1 that every runtime (Python, Go) must pass.
+* The OpenAPI, MCP and A2A importers, and the HTTP execution binding. MCP and A2A calls go through their upstream SDKs.
 * Deterministic Limits validation and Goal evaluation logic.
 
 ## Does Not Own
 
 * Upstream capability formats like OpenAPI, JSON Schema, GraphQL, gRPC, or MCP (it imports them).
 * Inter-agent protocols like A2A (it composes with them).
-* Frontend communication protocols like AG-UI (it adapts execution events to them).
+* Frontend communication protocols like AG-UI (it emits AG-UI events).
 * Policy engines like Cedar or OPA/Rego (it delegates rule checking to them).
-* Durable workflow runtimes like Temporal or AWS Step Functions (it delegates/delegates execution to them).
+* Durable workflow runtimes like Temporal or AWS Step Functions (it delegates execution to them).
 * Secrets management or credential storage (kept external).
 
 ## Upstream Authorities
@@ -41,7 +42,7 @@ GluLess is an agent-native executable contract language and runtime designed to 
 
 ## Data / Runtime Authority
 
-* Execution state remains transient within the runtime; long-lived state or audit trails are dispatched to external EvidenceStores or EventSinks.
+* Execution state is transient; a paused run (waiting for approval) is kept in a RunStore (in memory, or JSON under `$GLULESS_HOME/runs`) until it resumes. Audit trails go to the caller through AG-UI events and the Result's evidence.
 
 ## Configuration Authority
 
