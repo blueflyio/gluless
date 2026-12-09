@@ -131,3 +131,17 @@ def test_goal_lines_may_use_the_whole_goal_language():
 def test_a_section_header_is_never_a_goal_line():
     with pytest.raises(ParseError):
         parse("goal G {\n    target:\n        limits:\n}\n")
+
+
+def test_an_unrecognised_evidence_assertion_is_never_proven(tmp_path, capsys):
+    """An evidence line the goal language cannot read fails prove; it never passes on a 200."""
+    source = CONTRACT.read_text().replace("exists services", "customers are happy")
+    assert "customers are happy" in source
+    contract = tmp_path / "unknown-evidence.glu"
+    contract.write_text(source)
+    code = main(["prove", "--contract", str(contract), "--openapi", str(OPENAPI), "--mock"])
+    out = capsys.readouterr().out
+    assert code != 0
+    assert "PROVEN=YES" not in out
+    assert "PARSE=FAIL evidence.unparseable" in out
+    assert "HTTP_EXECUTION" not in out
