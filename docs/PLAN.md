@@ -68,7 +68,7 @@ it. Native Gas City only: no scripts, no host edits outside the deploy.
    - check exit 0: `PROVEN=YES`, the supervisor reports `status == ok` with at least one city running. G2 is met; attach the check output to hq-5sfao and close it.
    - exit 1: the run completed and the goal or evidence failed. Fix the world, not the contract.
    - exit 75: infrastructure (supervisor or OpenAPI unreachable, `bd` unavailable). It does not spend an attempt; retry once the host is up.
-   - exit 2: a missing input or `gluless` not importable for that `python3`. Fix step 2.
+   - exit 78: a missing input (base_url included) or `gluless` not importable for that `python3`. The step stays open; fix step 2.
 
 Owner: refinery. Bead: hq-5sfao.
 

@@ -153,6 +153,7 @@ class GluLessRuntime:
         record = {"utility": utility.id, "method": method, "path": path, "status_code": res.get("status_code"), "type": kind}
         if check is not None:
             record["response_valid"] = check.valid
+            record["response_schema_checked"] = check.schema_checked
             record["response_matched"] = check.matched
             if check.errors:
                 record["response_errors"] = check.errors
@@ -463,7 +464,13 @@ class GluLessRuntime:
                     observed_since_mutation = True
                     last_observation = {
                         "status": res.get("status_code"),
-                        "schema": {"valid": self.invocations[-1].get("response_valid", False)},
+                        "schema": {
+                            # Fail closed: no declared body schema means the assertion cannot be evaluated.
+                            "valid": bool(
+                                self.invocations[-1].get("response_valid", False)
+                                and self.invocations[-1].get("response_schema_checked", False)
+                            )
+                        },
                         "utility": reads[0].id,
                         "evidence": self.evidence_list[-1].digest,
                     }

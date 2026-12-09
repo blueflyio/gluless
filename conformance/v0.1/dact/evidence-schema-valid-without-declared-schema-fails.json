@@ -1,0 +1,137 @@
+{
+  "contract": {
+    "evidence_policy": {
+      "required": [
+        "e1",
+        "e2"
+      ]
+    },
+    "evidence_requirements": [
+      {
+        "assertion": "response.status == 200",
+        "id": "e1"
+      },
+      {
+        "assertion": "response.schema valid",
+        "id": "e2"
+      },
+      {
+        "assertion": "service.status == down",
+        "id": "e3"
+      }
+    ],
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny *",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "allow Svc.service.read",
+        "id": "l1"
+      },
+      {
+        "action_pattern": "allow Svc.service.restart",
+        "id": "l2"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": null
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "",
+        "id": "Svc.service.restart",
+        "name": "service.restart",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "POST",
+          "path": "/service/restart",
+          "responses": {
+            "200": {
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "mutation"
+      }
+    ]
+  },
+  "description": "'response.schema valid' cannot be evaluated when the observation declares no body schema: the assertion fails closed, so the goal holding on re-observed state is not done.",
+  "expect": {
+    "calls": [
+      "GET /service",
+      "POST /service/restart",
+      "GET /service"
+    ],
+    "status": "failed"
+  },
+  "name": "evidence-schema-valid-without-declared-schema-fails",
+  "routes": {
+    "DELETE /service": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    },
+    "GET /secrets": {
+      "respond": {
+        "token": "redacted"
+      }
+    },
+    "GET /service": {
+      "respond": "world"
+    },
+    "POST /service/purge": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    },
+    "POST /service/restart": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    }
+  },
+  "world": {
+    "service": {
+      "status": "down"
+    }
+  }
+}
