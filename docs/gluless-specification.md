@@ -81,7 +81,13 @@ x-gluless-side-effects: none  # none | create | update | delete | external_messa
 x-gluless-exclude: true       # omit from registry
 ```
 
-Importer: `sdk/python/gluless/importers/openapi.py`. Binding/execution: HTTP only in MVP. MCP / A2A: not shipped — see [connections-and-plugins.md](connections-and-plugins.md).
+Three importers produce the same Utility IR, so one Limit set decides across all of them:
+
+- OpenAPI: `importers/openapi.py`, from the annotations above.
+- MCP: `importers/mcp.py`, from a server's `tools/list` (`<Ns>.tools.<tool>`).
+- A2A: `importers/a2a.py`, from an Agent Card (`<Ns>.skills.<skill>`).
+
+MCP tools and A2A skills import as MUTATION with side effect `unknown` unless their author declares otherwise, so they are denied until a Limit names them. Execution: OpenAPI over HTTP (`bindings.py`); MCP and A2A through the upstream MCP and A2A SDKs (`mcp_binding.py`, `a2a_binding.py`, the `mcp` and `a2a` extras). GluLess owns no transport.
 
 ## Goal language
 
