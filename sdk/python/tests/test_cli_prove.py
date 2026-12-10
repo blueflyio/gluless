@@ -37,7 +37,7 @@ import json  # noqa: E402
 import threading  # noqa: E402
 from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
 
-from gluless.cli import EX_TEMPFAIL  # noqa: E402
+from gluless.cli import EX_CONFIG, EX_TEMPFAIL  # noqa: E402
 from gluless.parser import ParseError, parse  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -47,9 +47,9 @@ SUPERVISOR = REPO_ROOT / "pack" / "assets" / "contracts" / "supervisor-healthy.g
 class Supervisor:
     """/health and /openapi.json the way a Gas City supervisor serves them."""
 
-    def __init__(self, health):
+    def __init__(self, health, spec=None):
         self.calls = []
-        spec = (FIXTURES / "gascity-openapi.subset.json").read_bytes()
+        spec = spec or (FIXTURES / "gascity-openapi.subset.json").read_bytes()
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -109,6 +109,18 @@ def test_an_unmet_goal_is_not_yet_and_nothing_is_mutated(capsys):
     assert sup.calls == ["GET /openapi.json", "GET /health"]
 
 
+def test_schema_valid_without_a_declared_schema_is_not_proven(capsys):
+    # `response.schema valid` cannot be evaluated when the OpenAPI declares no
+    # body schema; an unevaluable assertion fails closed instead of passing on 200.
+    spec = json.loads((FIXTURES / "gascity-openapi.subset.json").read_text())
+    spec["paths"]["/health"]["get"]["responses"]["200"].pop("content")
+    with Supervisor({"anything": 1, "status": "ok", "cities_running": 1}, json.dumps(spec).encode()) as sup:
+        assert _prove_supervisor(sup) == 1
+    out = capsys.readouterr().out
+    assert "PROVEN=YES" not in out
+    assert "EVIDENCE" in out and "FAIL (response.schema valid)" in out
+
+
 def test_a_schema_violation_is_not_proven(capsys):
     with Supervisor({"status": "ok"}) as sup:
         assert _prove_supervisor(sup) == 1
@@ -119,8 +131,13 @@ def test_an_unreachable_openapi_is_an_infrastructure_outcome(capsys):
     assert code == EX_TEMPFAIL
 
 
+def test_an_empty_base_url_never_falls_back_to_the_mock(capsys):
+    assert main(["prove", "--contract", str(CONTRACT), "--openapi", str(OPENAPI)]) == EX_CONFIG
+    assert "PROVEN=YES" not in capsys.readouterr().out
+
+
 def test_inputs_must_be_an_object_of_objects(capsys):
-    assert main(["prove", "--contract", str(CONTRACT), "--openapi", str(OPENAPI), "--inputs", "[1]", "--mock"]) == 2
+    assert main(["prove", "--contract", str(CONTRACT), "--openapi", str(OPENAPI), "--inputs", "[1]", "--mock"]) == EX_CONFIG
 
 
 def test_goal_lines_may_use_the_whole_goal_language():
@@ -131,3 +148,17 @@ def test_goal_lines_may_use_the_whole_goal_language():
 def test_a_section_header_is_never_a_goal_line():
     with pytest.raises(ParseError):
         parse("goal G {\n    target:\n        limits:\n}\n")
+
+
+def test_an_unrecognised_evidence_assertion_is_never_proven(tmp_path, capsys):
+    """An evidence line the goal language cannot read fails prove; it never passes on a 200."""
+    source = CONTRACT.read_text().replace("exists services", "customers are happy")
+    assert "customers are happy" in source
+    contract = tmp_path / "unknown-evidence.glu"
+    contract.write_text(source)
+    code = main(["prove", "--contract", str(contract), "--openapi", str(OPENAPI), "--mock"])
+    out = capsys.readouterr().out
+    assert code != 0
+    assert "PROVEN=YES" not in out
+    assert "PARSE=FAIL evidence.unparseable" in out
+    assert "HTTP_EXECUTION" not in out

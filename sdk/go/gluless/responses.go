@@ -24,6 +24,9 @@ type ResponseCheck struct {
 	Status  int
 	Matched *string // the responses key that applied: "200", "2XX", "default"
 	Errors  []string
+	// SchemaChecked is true only when a declared content schema was applied to
+	// the body. A status declared with no schema is valid but evidence of nothing.
+	SchemaChecked bool
 }
 
 func selectResponse(responses map[string]any, status int) (string, any, bool) {
@@ -126,7 +129,7 @@ func CheckResponse(responses map[string]any, status int, body any) ResponseCheck
 		if len(msgs) > 10 {
 			msgs = msgs[:10]
 		}
-		return ResponseCheck{Status: status, Matched: &key, Errors: msgs}
+		return ResponseCheck{Status: status, Matched: &key, Errors: msgs, SchemaChecked: true}
 	}
-	return ResponseCheck{Valid: true, Status: status, Matched: &key}
+	return ResponseCheck{Valid: true, Status: status, Matched: &key, SchemaChecked: true}
 }

@@ -4,8 +4,13 @@
 #   feature branch -> PR -> release/v0.1.x   push runs verify, then tags v<version>-dev.<run>
 #   release/v0.1.x -> PR -> main              push runs verify, then tags v<version>-rc.<run>
 #                                             and publishes a GitHub pre-release
+#                                             then fast-forwards release/v<major>.<minor>.x
+#                                             to main so the next PR starts level
 #   "Stamp release" (workflow_dispatch on main) tags v<version> at main and
 #                                             publishes the final release
+#
+# Every tagging job refuses a <version> whose final tag v<version> already
+# exists: bump project.version after a stamp, before the next promotion.
 #
 # <version> is project.version in sdk/python/pyproject.toml. <run> is this
 # workflow's run number: monotonic, shared by dev and rc tags, not consecutive.
@@ -42,6 +47,14 @@ jobs:
           echo "value=$(python3 -c 'import tomllib;
           print(tomllib.load(open("sdk/python/pyproject.toml", "rb"))["project"]["version"])')"
           >> "$GITHUB_OUTPUT"
+      - name: Refuse a version that is already released
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null; then
+            echo "::error::v${VERSION} is already released. Bump project.version in sdk/python/pyproject.toml (and pack/pack.toml) before promoting."
+            exit 1
+          fi
       - uses: rickstaa/action-create-tag@v1
         with:
           tag: v${{ steps.version.outputs.value }}-dev.${{ github.run_number }}
@@ -61,6 +74,14 @@ jobs:
           echo "value=$(python3 -c 'import tomllib;
           print(tomllib.load(open("sdk/python/pyproject.toml", "rb"))["project"]["version"])')"
           >> "$GITHUB_OUTPUT"
+      - name: Refuse a version that is already released
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null; then
+            echo "::error::v${VERSION} is already released. Bump project.version in sdk/python/pyproject.toml (and pack/pack.toml) before promoting."
+            exit 1
+          fi
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.version.outputs.value }}-rc.${{ github.run_number }}
@@ -82,6 +103,14 @@ jobs:
           echo "value=$(python3 -c 'import tomllib;
           print(tomllib.load(open("sdk/python/pyproject.toml", "rb"))["project"]["version"])')"
           >> "$GITHUB_OUTPUT"
+      - name: Refuse a version that is already released
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null; then
+            echo "::error::v${VERSION} is already released. Bump project.version in sdk/python/pyproject.toml (and pack/pack.toml) before promoting."
+            exit 1
+          fi
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.version.outputs.value }}
@@ -90,3 +119,31 @@ jobs:
           prerelease: false
           make_latest: "true"
           generate_release_notes: true
+
+  sync-release:
+    name: Sync release branch
+    needs: pre-release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Fast-forward release/v<major>.<minor>.x to main
+        run: |
+          series=$(python3 -c 'import tomllib;
+          v = tomllib.load(open("sdk/python/pyproject.toml", "rb"))["project"]["version"];
+          print("release/v" + ".".join(v.split(".")[:2]) + ".x")')
+          if ! git ls-remote --exit-code --heads origin "$series" >/dev/null; then
+            echo "::notice::$series does not exist; nothing to sync"
+            exit 0
+          fi
+          git fetch origin "$series"
+          if git merge-base --is-ancestor "origin/$series" HEAD; then
+            # A GITHUB_TOKEN push starts no workflow, so this makes no dev tag.
+            git push origin "HEAD:refs/heads/$series"
+          else
+            echo "::warning::$series has commits that are not on main; not fast-forwarded. Merge it into main by PR."
+          fi

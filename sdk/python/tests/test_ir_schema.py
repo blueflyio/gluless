@@ -170,32 +170,6 @@ def test_enum_members_survive_a_string_round_trip():
     assert Utility.model_validate(dumped) == utility
 
 
-# ------------------------------------------- the registry is the same IR, cached
-
-
-def test_registry_round_trip_is_lossless(tmp_path):
-    """`register()` then `resolve()` used to drop `description` and lower-case
-    `namespace`/`name`, because the registry re-declared the IR by hand. It now
-    stores and reads back the canonical serialization."""
-    from gluless.registry import UtilityRegistry
-
-    utility = Utility(
-        id="GasCity.sessions.nudge",
-        name="sessions.nudge",
-        namespace="GasCity",
-        description="Nudge a session",
-        type=UtilityType.MUTATION,
-        side_effects=SideEffectType.UPDATE,
-        transport=UtilityTransport(type="openapi", method="POST", path="/sessions/{id}/nudge"),
-        provenance={"source_type": "openapi", "operation_id": "nudgeSession"},
-    )
-    registry = UtilityRegistry(registry_path=str(tmp_path / "registry.json"))
-    registry_id = registry.register(utility, "file:///spec.yaml", "digest")
-
-    reloaded = UtilityRegistry(registry_path=str(tmp_path / "registry.json"))
-    assert reloaded.resolve(registry_id) == utility
-
-
 def test_yaml_fixture_spec_is_parseable():
     """Guards the acceptance fixture itself: if api/openapi.yaml stops being a
     real OpenAPI document the round-trip test above proves nothing."""

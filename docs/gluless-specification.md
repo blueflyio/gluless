@@ -15,13 +15,14 @@ A declarative acceptance contract with four authored parts:
 
 Standalone `limits { … }` blocks are supported by the parser.
 
-## Computational pipeline (shipped MVP)
+## Computational pipeline
 
 ```text
 .glu → parse → IR (models.py)
-     → OpenAPI import → UtilityRegistry
+     → static validation (validate.py)
+     → import OpenAPI / MCP / A2A → Utilities
      → authorize (Limits)
-     → execute (HTTP binding)
+     → execute (HTTP binding; MCP and A2A through upstream SDKs)
      → verify (evidence + goal) → Result
 ```
 
@@ -78,10 +79,16 @@ Today: OpenAPI operations annotated with:
 x-gluless-name: Monitoring.services.list
 x-gluless-type: read          # read | mutation
 x-gluless-side-effects: none  # none | create | update | delete | external_message | unknown
-x-gluless-exclude: true       # omit from registry
+x-gluless-exclude: true       # do not import
 ```
 
-Importer: `sdk/python/gluless/importers/openapi.py`. Binding/execution: HTTP only in MVP. MCP / A2A: not shipped — see [connections-and-plugins.md](connections-and-plugins.md).
+Three importers produce the same Utility IR, so one Limit set decides across all of them:
+
+- OpenAPI: `importers/openapi.py`, from the annotations above.
+- MCP: `importers/mcp.py`, from a server's `tools/list` (`<Ns>.tools.<tool>`).
+- A2A: `importers/a2a.py`, from an Agent Card (`<Ns>.skills.<skill>`).
+
+MCP tools and A2A skills import as MUTATION with side effect `unknown` unless their author declares otherwise, so they are denied until a Limit names them. Execution: OpenAPI over HTTP (`bindings.py`); MCP and A2A through the upstream MCP and A2A SDKs (`mcp_binding.py`, `a2a_binding.py`, the `mcp` and `a2a` extras). GluLess owns no transport.
 
 ## Goal language
 
@@ -115,7 +122,7 @@ observation it judged; every evidence record carries `provenance.contract_ref`
 
 ## Evidence & Result
 
-Evidence clauses in the Goal (e.g. `response.status == 200`, `services observed`) are evaluated after execution.
+Evidence clauses in the Goal (e.g. `response.status == 200`, `exists services`) are evaluated after execution. A clause outside the goal language fails static validation, so `prove` stops at PARSE.
 
 ### Response validation
 

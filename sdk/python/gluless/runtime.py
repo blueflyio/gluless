@@ -33,7 +33,6 @@ from gluless import responses as response_validation
 from gluless.bindings import UtilityResolver
 from gluless.budgets import BudgetAccount, BudgetExceededError
 from gluless.evidence import Evidence, EvidenceBuilder
-from gluless.experience import ExperienceIndex
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitDecision, LimitEvaluator
 from gluless.models import Approval, ApprovalDecision, Contract, Goal, Utility, UtilityType
 from gluless.results import Result, ResultBuilder
@@ -80,14 +79,12 @@ class GluLessRuntime:
         on_event: Optional[Callable[[BaseEvent], None]] = None,
         thread_id: str = "default-thread",
         run_id: str = "default-run",
-        experience_index: Optional[ExperienceIndex] = None,
         clock: Callable[[], float] = time.monotonic,
     ):
         self.contract = contract
         self.on_event = on_event
         self.thread_id = thread_id
         self.run_id = run_id
-        self.experience_index = experience_index or ExperienceIndex()
         self.world_state: Dict[str, Any] = {}
         self.limit_decisions: List[LimitDecision] = []
         self.invocations: List[Dict[str, Any]] = []
@@ -149,21 +146,14 @@ class GluLessRuntime:
         enforce; None only for the in-process test executors, which have no wire."""
         tool_call_id = f"call_{utility.id}_{kind}_{step}"
         self._emit(ToolCallStartEvent(type=EventType.TOOL_CALL_START, tool_call_id=tool_call_id, tool_call_name=utility.id))
-        start = time.perf_counter()
-        try:
-            res = execute()
-        except Exception as e:  # noqa: BLE001 - recorded then re-raised
-            self.experience_index.record_invocation(utility.id, False, time.perf_counter() - start, str(e))
-            raise
-        latency = time.perf_counter() - start
+        res = execute()
         check = None
         if responses is not None and "error" not in res:
             check = response_validation.check(responses, int(res.get("status_code") or 0), res.get("body"))
-        ok = "error" not in res and (res.get("status_code") or 0) < 400 and (check is None or check.valid)
-        self.experience_index.record_invocation(utility.id, ok, latency, res.get("error"))
         record = {"utility": utility.id, "method": method, "path": path, "status_code": res.get("status_code"), "type": kind}
         if check is not None:
             record["response_valid"] = check.valid
+            record["response_schema_checked"] = check.schema_checked
             record["response_matched"] = check.matched
             if check.errors:
                 record["response_errors"] = check.errors
@@ -474,7 +464,13 @@ class GluLessRuntime:
                     observed_since_mutation = True
                     last_observation = {
                         "status": res.get("status_code"),
-                        "schema": {"valid": self.invocations[-1].get("response_valid", False)},
+                        "schema": {
+                            # Fail closed: no declared body schema means the assertion cannot be evaluated.
+                            "valid": bool(
+                                self.invocations[-1].get("response_valid", False)
+                                and self.invocations[-1].get("response_schema_checked", False)
+                            )
+                        },
                         "utility": reads[0].id,
                         "evidence": self.evidence_list[-1].digest,
                     }

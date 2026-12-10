@@ -26,6 +26,9 @@ class ResponseCheck:
     status: int
     matched: Optional[str]  # the responses key that applied: "200", "2XX", "default", or None
     errors: List[str] = field(default_factory=list)
+    # True only when a declared content schema was applied to the body. A status
+    # declared with no schema is a valid response but evidence of nothing.
+    schema_checked: bool = False
 
 
 def select(responses: Dict[str, Any], status: int) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
@@ -72,4 +75,4 @@ def check(responses: Dict[str, Any], status: int, body: Any) -> ResponseCheck:
         ]
     except Exception as e:  # noqa: BLE001 - schema and $ref errors surface lazily; fail closed
         return ResponseCheck(False, status, key, [f"declared schema is not usable: {e.__class__.__name__}"])
-    return ResponseCheck(not errors, status, key, errors[:10])
+    return ResponseCheck(not errors, status, key, errors[:10], schema_checked=True)

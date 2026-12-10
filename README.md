@@ -30,6 +30,16 @@ It is **not** a Gas City Formula, not a seventh primitive, and not a `city.toml`
    PROVEN=YES | blocked | waiting_for_approval | failed
 ```
 
+### The IR is the language
+
+The `.glu` text is one projection. The canonical program is the IR: a typed graph
+of Goal, Limits, Utilities and evidence requirements defined in
+[`sdk/python/gluless/models.py`](sdk/python/gluless/models.py), published as
+[`api/contract.schema.json`](api/contract.schema.json) (generated, drift-gated in
+CI, frozen at v0.1.0). Every contract has a content-addressed identity,
+`<id>@sha256:<hex>`, and approvals bind to that digest, so an agent can emit,
+diff, sign and verify a contract without anyone reading it as source.
+
 Language / IR detail: [docs/gluless-specification.md](docs/gluless-specification.md).  
 Status and phases: [docs/PLAN.md](docs/PLAN.md).  
 Ownership boundary: [OWNERSHIP.md](OWNERSHIP.md).
@@ -63,7 +73,7 @@ Stable capability ids from OpenAPI operations, MCP tools (`<Ns>.tools.<tool>`, a
 ```glu
 goal ServicesHealthy {
     target:
-        services.healthy == true
+        all services: status == healthy
 
     limits:
         deny *
@@ -75,7 +85,7 @@ goal ServicesHealthy {
     evidence:
         response.status == 200
         response.schema valid
-        services observed
+        exists services
 }
 ```
 
@@ -83,8 +93,8 @@ goal ServicesHealthy {
 
 ```text
 Intent → .glu / IR → Runtime
-  RESOLVE   OpenAPI → UtilityRegistry / bind declared ids
-  FILTER    Goal-relevant candidates
+  RESOLVE   Import OpenAPI / MCP / A2A → Utilities; bind declared ids
+  VALIDATE  Static checks (selectors, goals, evidence, budgets) before any call
   AUTHORIZE Limits (last match wins)
   EXECUTE   Permitted Utilities (OpenAPI over HTTP, MCP tools/call, A2A SendMessage)
   VERIFY    Evidence + goal predicate → Result
@@ -98,29 +108,22 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 
 ## Status
 
+`v0.1.0` is released (IR v0.1 frozen). Gates G0, G1, G3 and G4 are met; G2 waits on the live Factory run. Detail: [docs/PLAN.md](docs/PLAN.md).
+
 | Capability | State |
 |------------|--------|
-| `.glu` parser → `models.py` IR | **Done** (syntax only; no semantic validator) |
-| Canonical IR schema (`api/contract.schema.json`, generated from `models.py`) | **Done** |
-| OpenAPI Utility importer | **Done** |
-| MCP Utility importer (`tools/list`) | **Done** (import, Limits and execution over Streamable HTTP) |
-| A2A Utility importer (Agent Card) | **Done** (import, Limits and execution over JSON-RPC, v1.0 and v0.3) |
-| Limits evaluator (last match wins) | **Done** |
-| HTTP executor + SHA-256 evidence digests | **Done** |
-| CLI `gluless prove` + pack check `assets/scripts/checks/gluless-check` | **Done** |
-| Pack + Formula `gluless-prove` | **Done** |
-| Vertical: `ServicesHealthy` (mock + pytest) | **Done** (Phase 2) |
-| GitLab Goal / OpenAPI utility projection | **Blocked** (Phase 3) |
+| `.glu` parser and static validator (`validate.py`) → IR | Done |
+| Canonical IR schema (`api/contract.schema.json`, generated, frozen at v0.1.0) | Done |
+| Utility importers: OpenAPI, MCP (`tools/list`), A2A (Agent Card) | Done, one Limit set across all three |
+| Execution: OpenAPI over HTTP; MCP and A2A through the upstream SDKs | Done |
+| Limits (last match wins), approvals bound to the contract digest, budgets | Done |
+| Goal language, response validation, evidence policy | Done |
+| CLI `gluless prove` and pack check, run through the runtime | Done |
+| Conformance suite v0.1 (22 SACT, 25 DACT) | Done |
+| Second runtime (Go, `sdk/go`) passing conformance v0.1 | Done (OpenAPI; refuses MCP and A2A before any call) |
+| Production run in Factory via `gluless-prove` (G2) | Waiting on the Factory deploy |
 
-Honest gaps: planner beyond first READ/MUTATION.
-
----
-
-## Plan
-
-See **[docs/PLAN.md](docs/PLAN.md)** for phases, acceptance criteria, and blockers.
-
-Next operator-visible slice: Phase 3 — a GitLab-shaped Goal under Limits — blocked until a GitLab OpenAPI (or equivalent) Utility surface exists to import. Do not invent glue to fake it.
+The planner stays trivial on purpose: observe with the first read, propose the first mutation.
 
 ---
 
@@ -135,7 +138,9 @@ python3 -m gluless prove \
   --openapi api/openapi.yaml \
   --mock
 
-./pack/assets/scripts/checks/gluless-check
+# Pack check: needs a live API, never the mock (an empty base_url exits 78)
+GLULESS_BASE_URL=http://127.0.0.1:8000/v0 ./pack/assets/scripts/checks/gluless-check
+
 cd sdk/python && python3 -m pytest
 
 # Second runtime (Go), same conformance suite
@@ -144,13 +149,17 @@ cd sdk/go && go test ./...
 
 - Only CLI subcommand today: **`prove`**.
 - Parse in code: `from gluless import parse, parse_file`.
-- `--mock` / empty `--base-url` → ephemeral all-healthy Monitoring mock.
+- `--mock` → ephemeral all-healthy Monitoring demo mock. Never implied: an empty `--base-url` exits 78.
 - Live API: `GLULESS_BASE_URL` / `--base-url`.
 
 Pack check inputs: under Gas City, the formula vars `contract`, `openapi` and
 `base_url`, read from the judged bead's metadata; outside it, `GLULESS_CONTRACT`,
 `GLULESS_OPENAPI` and `GLULESS_BASE_URL`. Always argv, never `sh -c`. Defaults:
-`pack/assets/contracts/services-healthy.glu`, `api/openapi.yaml`, ephemeral mock.
+`pack/assets/contracts/services-healthy.glu` and `api/openapi.yaml`. There is no
+default base_url: the check never proves against the demo mock.
+
+Exit status (CLI and pack check): `0` proven, `1` ran but not proven, `75` the API
+or bead store was unreachable (no verdict), `78` cannot run as configured.
 
 ---
 
@@ -170,6 +179,17 @@ pack/
 - Pack CONFIGURES; Formula invokes GluLess at check time.
 
 Operator notes: [`pack/README.md`](pack/README.md).
+
+---
+
+## Releases
+
+Work flows feature branch → `release/v0.1.x` → `main`, each step by pull request
+behind the same verify gate (lint, IR drift gate, Python and Go conformance).
+A merge to `release/v0.1.x` tags `v<version>-dev.<run>`; a merge to `main` tags
+`v<version>-rc.<run>` and publishes a pre-release; **Stamp release** on `main`
+publishes `v<version>`. Pin the pack to a tag, not a branch. Detail:
+[docs/RELEASING.md](docs/RELEASING.md).
 
 ---
 

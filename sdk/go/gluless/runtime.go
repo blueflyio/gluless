@@ -369,6 +369,7 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 			c := CheckResponse(b.responses, res.status, res.body)
 			check = &c
 			record["response_valid"] = c.Valid
+			record["response_schema_checked"] = c.SchemaChecked
 			if c.Matched != nil {
 				record["response_matched"] = *c.Matched
 			} else {
@@ -425,6 +426,8 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 				reads[0].ID, r.runID, r.contract.ID, r.ref))
 			observedSinceMutation = true
 			valid, _ := r.invocations[len(r.invocations)-1]["response_valid"].(bool)
+			checked, _ := r.invocations[len(r.invocations)-1]["response_schema_checked"].(bool)
+			valid = valid && checked // fail closed: no declared body schema cannot be evaluated
 			lastObservation = map[string]any{
 				"status": res.status, "schema": map[string]any{"valid": valid},
 				"utility": reads[0].ID, "evidence": r.evidence[len(r.evidence)-1].Digest,
