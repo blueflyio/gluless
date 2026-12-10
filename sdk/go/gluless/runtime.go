@@ -14,7 +14,7 @@ import (
 //
 // Deterministic ownership lives here (limits, budgets, evidence, results).
 // Planning is trivial on purpose: the first read utility observes, the first
-// mutation utility is proposed. A planner replaces that later without
+// permitted mutation utility is proposed. A planner replaces that later without
 // changing the authority path.
 
 // Options configure one run or resume.
@@ -462,11 +462,19 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 			break
 		}
 
-		// Propose (trivial planner).
+		// Propose: the first mutation the Limits permit (allow or approval). A
+		// denied utility is never a valid next action; when none is permitted the
+		// first is authorized anyway so the Limit that denies it ends the run.
 		if len(mutations) == 0 {
 			return failed(errors.New("No mutation utilities available to resolve unsatisfied goals."))
 		}
 		proposed := mutations[0]
+		for _, m := range mutations {
+			if e := Evaluate(r.contract, m).Effect; e == EffectAllow || e == EffectApproval {
+				proposed = m
+				break
+			}
+		}
 
 		// Authorize: deterministic; no mode overrides the decision.
 		pending, err := authorize(proposed, "mutation", step)

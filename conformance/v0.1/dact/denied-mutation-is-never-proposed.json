@@ -1,0 +1,143 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny Svc.service.restart",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "allow Svc.service.start",
+        "id": "l1"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "",
+        "id": "Svc.service.restart",
+        "name": "service.restart",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "POST",
+          "path": "/service/restart",
+          "responses": {
+            "200": {
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "mutation"
+      },
+      {
+        "description": "",
+        "id": "Svc.service.start",
+        "name": "service.start",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "POST",
+          "path": "/service/start",
+          "responses": {
+            "200": {
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "mutation"
+      }
+    ]
+  },
+  "description": "A denied mutation is not a valid next action: the run takes the permitted one instead, and the denied one is never sent. A deny ends the run only when no permitted action remains.",
+  "expect": {
+    "calls": [
+      "GET /service",
+      "POST /service/start",
+      "GET /service"
+    ],
+    "status": "satisfied"
+  },
+  "name": "denied-mutation-is-never-proposed",
+  "routes": {
+    "GET /service": {
+      "respond": "world"
+    },
+    "POST /service/restart": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    },
+    "POST /service/start": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    }
+  },
+  "world": {
+    "service": {
+      "status": "down"
+    }
+  }
+}
