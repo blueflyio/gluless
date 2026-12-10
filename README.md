@@ -30,6 +30,16 @@ It is **not** a Gas City Formula, not a seventh primitive, and not a `city.toml`
    PROVEN=YES | blocked | waiting_for_approval | failed
 ```
 
+### The IR is the language
+
+The `.glu` text is one projection. The canonical program is the IR: a typed graph
+of Goal, Limits, Utilities and evidence requirements defined in
+[`sdk/python/gluless/models.py`](sdk/python/gluless/models.py), published as
+[`api/contract.schema.json`](api/contract.schema.json) (generated, drift-gated in
+CI, frozen at v0.1.0). Every contract has a content-addressed identity,
+`<id>@sha256:<hex>`, and approvals bind to that digest, so an agent can emit,
+diff, sign and verify a contract without anyone reading it as source.
+
 Language / IR detail: [docs/gluless-specification.md](docs/gluless-specification.md).  
 Status and phases: [docs/PLAN.md](docs/PLAN.md).  
 Ownership boundary: [OWNERSHIP.md](OWNERSHIP.md).
@@ -128,7 +138,9 @@ python3 -m gluless prove \
   --openapi api/openapi.yaml \
   --mock
 
-./pack/assets/scripts/checks/gluless-check
+# Pack check: needs a live API, never the mock (an empty base_url exits 78)
+GLULESS_BASE_URL=http://127.0.0.1:8000/v0 ./pack/assets/scripts/checks/gluless-check
+
 cd sdk/python && python3 -m pytest
 
 # Second runtime (Go), same conformance suite
@@ -143,7 +155,11 @@ cd sdk/go && go test ./...
 Pack check inputs: under Gas City, the formula vars `contract`, `openapi` and
 `base_url`, read from the judged bead's metadata; outside it, `GLULESS_CONTRACT`,
 `GLULESS_OPENAPI` and `GLULESS_BASE_URL`. Always argv, never `sh -c`. Defaults:
-`pack/assets/contracts/services-healthy.glu`, `api/openapi.yaml`, ephemeral mock.
+`pack/assets/contracts/services-healthy.glu` and `api/openapi.yaml`. There is no
+default base_url: the check never proves against the demo mock.
+
+Exit status (CLI and pack check): `0` proven, `1` ran but not proven, `75` the API
+or bead store was unreachable (no verdict), `78` cannot run as configured.
 
 ---
 
@@ -163,6 +179,17 @@ pack/
 - Pack CONFIGURES; Formula invokes GluLess at check time.
 
 Operator notes: [`pack/README.md`](pack/README.md).
+
+---
+
+## Releases
+
+Work flows feature branch → `release/v0.1.x` → `main`, each step by pull request
+behind the same verify gate (lint, IR drift gate, Python and Go conformance).
+A merge to `release/v0.1.x` tags `v<version>-dev.<run>`; a merge to `main` tags
+`v<version>-rc.<run>` and publishes a pre-release; **Stamp release** on `main`
+publishes `v<version>`. Pin the pack to a tag, not a branch. Detail:
+[docs/RELEASING.md](docs/RELEASING.md).
 
 ---
 
