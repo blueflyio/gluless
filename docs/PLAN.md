@@ -22,7 +22,7 @@ README curation (ship-accurate entry) is also done.
 | **1** | G1 | Response validation, evidence policy evaluation, approval resume bound to the contract digest, budgets as Limits, goal language; vertical slice green against the pinned Gas City Supervisor API subset with an approval round-trip | Met (#15, #16, #18) |
 | **2** | G2 | Production run in Factory via `pack/formulas/gluless-prove` | Repo side done (#24 and the prover PR): native pack, formula, check, supervisor contract. The live Factory run is the server agent handoff below |
 | **3** | G3 | OpenAPI, MCP and A2A Utilities under one Limit set | Met: import (#23, #25) and execution (#27, #28); one Limit set decides across all three |
-| **4** | G4 | A second runtime passes conformance v0.1 | Met (#33): the Go runtime (`sdk/go`) passes all 22 SACT and 25 DACT files unchanged, and its contract and approval digests are byte-identical to the Python runtime. It executes OpenAPI; MCP and A2A are refused before any call, as conformance allows |
+| **4** | G4 | A second runtime passes conformance v0.1 | Met (#33): the Go runtime (`sdk/go`) passes all 22 SACT and 26 DACT files unchanged, and its contract and approval digests are byte-identical to the Python runtime. It executes OpenAPI; MCP and A2A are refused before any call, as conformance allows |
 
 Rules that hold across phases: the planner stays trivial; no new transport,
 policy engine, scheduler or secrets system; reuse upstream before writing new.
@@ -75,7 +75,7 @@ Owner: refinery. Bead: hq-5sfao.
 ## Later
 
 - GitLab Goal: waits for a GitLab OpenAPI or MCP Utility surface to import; no shell or `glab` glue.
-- Planner beyond "first READ / first MUTATION" stays out until a gate needs it.
+- Planner: the interface, a deterministic `goal-directed` planner and an adapter for model planners are in (`gluless.planner`); `first` stays the default. Making `goal-directed` the default needs its own conformance cases and the Go port.
 - IR v0.2: only when a change needs it. The frozen v0.1 schema still names the removed YAML compiler in the Contract description; that text changes with the next IR version.
 
 ## Out of scope

@@ -3,9 +3,10 @@
     Observe -> Evaluate Goal -> Propose -> Authorize -> Execute -> Observe ...
 
 Deterministic ownership lives here (limits, evidence, results, events).
-Planning is currently trivial: the first READ utility observes, the first
-MUTATION utility is proposed. A planner interface replaces that later without
-changing the authority path.
+The first READ utility observes. Which MUTATION runs next is a planner's
+choice (gluless.planner), made from a menu of actions the Limits permit and
+re-authorized here before anything is sent. Planners are replaceable without
+changing the contract or the authority path.
 """
 import dataclasses
 import json
@@ -35,6 +36,7 @@ from gluless.budgets import BudgetAccount, BudgetExceededError
 from gluless.evidence import Evidence, EvidenceBuilder
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitDecision, LimitEvaluator
 from gluless.models import Approval, ApprovalDecision, Contract, Goal, Utility, UtilityType
+from gluless.planner import FirstPlanner, Planner, PlannerError, PlanView, build_menu
 from gluless.results import Result, ResultBuilder
 from gluless.runstore import RunStore
 
@@ -80,6 +82,7 @@ class GluLessRuntime:
         thread_id: str = "default-thread",
         run_id: str = "default-run",
         clock: Callable[[], float] = time.monotonic,
+        planner: Optional[Planner] = None,
     ):
         self.contract = contract
         self.on_event = on_event
@@ -93,6 +96,9 @@ class GluLessRuntime:
         self.contract_ref = ir.contract_id_ref(contract)
         self.clock = clock
         self.budget: Optional[BudgetAccount] = None
+        self.planner: Planner = planner or FirstPlanner()
+        #: Every planning decision: what was offered, what was chosen, and its digest.
+        self.plan: List[Dict[str, Any]] = []
 
     # ------------------------------------------------------------------ events
     def _emit(self, event: BaseEvent) -> None:
@@ -196,6 +202,7 @@ class GluLessRuntime:
             pending_approval=pending,
             approvals=self.approvals,
             budget=self.budget.report() if self.budget is not None else {},
+            plan=self.plan,
         )
 
     def _finish(self, result: Result) -> Result:
@@ -218,6 +225,7 @@ class GluLessRuntime:
             "evidence": [dataclasses.asdict(e) for e in self.evidence_list],
             "approvals": self.approvals,
             "budget": self.budget.to_state() if self.budget is not None else {},
+            "plan": self.plan,
         }
 
     def _restore(self, state: Dict[str, Any]) -> None:
@@ -228,6 +236,7 @@ class GluLessRuntime:
         self.approvals = list(state["approvals"])
         self.budget = BudgetAccount.for_contract(self.contract, self.clock)
         self.budget.restore(state.get("budget") or {})
+        self.plan = list(state.get("plan") or [])
 
     def _action_digest(self, kind: str, step: int, utility: Utility, inputs: Dict[str, Any]) -> str:
         """Digest of one exact proposed action: contract, run, step, utility and inputs."""
@@ -265,6 +274,7 @@ class GluLessRuntime:
         """
         self.world_state = dict(initial_state)
         self.budget = None  # a fresh run starts a fresh account
+        self.plan = []
         return self._run(
             0, None, server_url, utility_inputs, response_transformer, max_steps, headers, run_store, server_headers
         )
@@ -424,6 +434,43 @@ class GluLessRuntime:
                 raise LimitViolationError(decision.reason)
             return None
 
+        def propose(step: int) -> Utility:
+            """Ask the planner for the next valid action. When the Limits permit
+            no mutation, return the first one so authorize() blocks on the Limit
+            that denies it: the deny, not the planner, ends the run."""
+            unmet = tuple(
+                (g.id, g.expression) for g in self.contract.goals if not self.evaluate_goal(self.world_state, g)
+            )
+            history = tuple(i["utility"] for i in self.invocations if i.get("type") == "mutation")
+            menu = build_menu(self.contract, mutations, lambda u: evaluator.evaluate(u).effect, unmet, history)
+            if not menu:
+                return mutations[0]
+            view = PlanView(
+                contract_ref=self.contract_ref,
+                step=step,
+                state=json.loads(json.dumps(self.world_state)),
+                unmet_goals=unmet,
+                menu=menu,
+                history=history,
+            )
+            proposal = self.planner.propose(view)
+            record = {
+                "step": step,
+                "planner": getattr(self.planner, "name", type(self.planner).__name__),
+                "unmet_goals": [g for g, _ in unmet],
+                "menu": [c.summary() for c in menu],
+                "choice": proposal.utility if proposal else None,
+                "rationale": proposal.rationale if proposal else "",
+            }
+            record["digest"] = ir.digest({"contract": self.contract_ref, "run": self.run_id, **record})
+            self.plan.append(record)
+            if proposal is None:
+                raise GoalUnsatisfiableError(f"Planner '{record['planner']}' proposed no action for unmet goals {record['unmet_goals']}")
+            chosen = {c.utility.id: c.utility for c in menu}.get(proposal.utility)
+            if chosen is None:
+                raise PlannerError(f"Planner proposed '{proposal.utility}', which is not a permitted action; nothing was sent")
+            return chosen
+
         def wait(pending: Dict[str, Any]) -> Result:
             persist("waiting_for_approval", pending)
             return self._finish(self._result("waiting_for_approval", pending["reason"], pending=pending))
@@ -509,11 +556,11 @@ class GluLessRuntime:
                 if step == max_steps:
                     break
 
-                # Propose
+                # Propose (the planner chooses from what the Limits permit)
                 self._step("action.propose", True)
                 if not mutations:
                     raise GoalUnsatisfiableError("No mutation utilities available to resolve unsatisfied goals.")
-                proposed = mutations[0]
+                proposed = propose(step)
                 self._step("action.propose", False)
 
                 # Authorize (deterministic; no mode overrides the decision)
