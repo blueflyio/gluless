@@ -1,14 +1,14 @@
 package gluless
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"strings"
 	"time"
 )
 
-// Evidence is a content-addressed claim: SHA-256 over the canonical
-// (key-sorted) serialization of kind, claim, source and provenance. An
-// integrity digest, not a signature; signing belongs to an external store.
+// Evidence is a content-addressed claim: Digest (the IR canonical form, the
+// one every digest uses) over kind, claim, source and provenance. observed_at
+// is not covered. An integrity digest, not a signature; signing belongs to an
+// external store.
 type Evidence struct {
 	ID         string            `json:"id"`
 	Kind       string            `json:"kind"`
@@ -25,12 +25,9 @@ func buildEvidence(kind string, claim map[string]any, utility, runID, contractID
 	if contractRef != "" {
 		prov["contract_ref"] = contractRef
 	}
-	sum := sha256.Sum256([]byte(canonical(map[string]any{
-		"kind": kind, "claim": claim, "source": source, "provenance": prov,
-	}, false)))
-	digest := hex.EncodeToString(sum[:])
+	digest := evidenceDigest(kind, claim, source, prov)
 	return Evidence{
-		ID: "evidence:" + digest[:16], Kind: kind, Claim: claim, Source: source,
+		ID: evidenceID(digest), Kind: kind, Claim: claim, Source: source,
 		ObservedAt: time.Now().UTC().Format("2006-01-02T15:04:05Z"), Digest: digest, Provenance: prov,
 	}
 }
@@ -44,4 +41,18 @@ func (e Evidence) model() map[string]any {
 		"id": e.ID, "kind": e.Kind, "claim": e.Claim, "source": e.Source,
 		"observed_at": e.ObservedAt, "digest": e.Digest, "provenance": prov,
 	}
+}
+
+// evidenceDigest is 'sha256:<hex>' over the IR canonical form of the four
+// content fields, byte-identical to the reference runtime.
+func evidenceDigest(kind string, claim, source map[string]any, prov map[string]string) string {
+	p := map[string]any{}
+	for k, v := range prov {
+		p[k] = v
+	}
+	return Digest(map[string]any{"kind": kind, "claim": claim, "source": source, "provenance": p})
+}
+
+func evidenceID(digest string) string {
+	return "evidence:" + strings.TrimPrefix(digest, "sha256:")[:16]
 }

@@ -1,4 +1,4 @@
-"""GluLess CLI — prove a Goal under Limits via typed Utilities.
+"""GluLess CLI — prove a Goal under Limits via typed Utilities, and verify the proof offline.
 
 Contract path, OpenAPI path, and base URL come from argv or environment
 variables only. Callers must not interpolate bead titles or formula vars into
@@ -19,16 +19,19 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from uuid import uuid4
 
-from gluless import validate
+from gluless import ir, validate
+from gluless import verify as offline
 from gluless.importers.openapi import OpenAPIImporter
 from gluless.models import Contract, Utility
 from gluless.parser import parse_file
+from gluless.runstore import FileRunStore
 from gluless.runtime import GluLessRuntime
 
 ENV_CONTRACT = "GLULESS_CONTRACT"
 ENV_OPENAPI = "GLULESS_OPENAPI"
 ENV_BASE_URL = "GLULESS_BASE_URL"
 ENV_INPUTS = "GLULESS_INPUTS"
+ENV_RECORD = "GLULESS_RECORD"
 
 #: sysexits EX_TEMPFAIL. The API could not be reached, so there is no verdict.
 #: Gas City's Formula v2 check lane re-runs this without spending an attempt.
@@ -94,7 +97,9 @@ def _read_openapi(source: str) -> str:
     return Path(source).read_text(encoding="utf-8")
 
 
-def _bind_utilities(contract: Contract, openapi: Any) -> Contract:
+def _bind_utilities(contract: Contract, openapi: Any, offline_only: bool = False) -> Contract:
+    if offline_only and str(openapi).startswith(("http://", "https://")):
+        raise SystemExit("PARSE=FAIL verify is offline: pass the OpenAPI document as a local file")
     spec = _read_openapi(str(openapi))
     available = {u.id: u for u in OpenAPIImporter().import_spec(spec)}
     bound: List[Utility] = []
@@ -135,6 +140,7 @@ def prove(
     base_url: Optional[str],
     use_mock: bool,
     inputs: Optional[Dict[str, Dict[str, Any]]] = None,
+    record_dir: Optional[Path] = None,
 ) -> int:
     """Observe once and judge the Goals, through the runtime. Never mutates:
     with max_steps=0 the runtime stops before proposing any action."""
@@ -162,6 +168,7 @@ def prove(
             utility_inputs=inputs or {},
             response_transformer=_observed_state(contract),
             max_steps=0,
+            run_store=FileRunStore(str(record_dir)) if record_dir else None,
         )
     finally:
         if server is not None:
@@ -194,7 +201,39 @@ def prove(
     print("PROVEN=YES")
     print(f"CONTRACT={result.contract_ref}")
     print(f"WORLD_STATE={json.dumps(result.final_state, sort_keys=True)}")
+    if record_dir:
+        # The bound IR is what the run executed and what the record's digests name;
+        # with it, `gluless verify` needs neither the .glu, the OpenAPI nor the API.
+        contract_ir = record_dir / f"{result.run}.contract.json"
+        contract_ir.write_text(ir.dump_contract(contract), encoding="utf-8")
+        print(f"RECORD={record_dir / (result.run + '.json')}")
+        print(f"CONTRACT_IR={contract_ir}")
     return 0
+
+
+def verify_record(contract_path: Path, record_path: Path, openapi_path: Optional[Path] = None) -> int:
+    """Re-derive a run's verdict offline from its record and the contract."""
+    text = contract_path.read_text(encoding="utf-8")
+    if contract_path.suffix == ".glu":
+        if openapi_path is None:
+            print("PARSE=FAIL a .glu contract needs --openapi (local file) to bind its Utilities; or pass the IR JSON")
+            return EX_CONFIG
+        contract = _bind_utilities(parse_file(str(contract_path)), openapi_path, offline_only=True)
+    else:
+        try:
+            contract = ir.load_contract(text)
+        except ValueError as e:
+            print(f"PARSE=FAIL not an IR v0.1 contract: {e.__class__.__name__}")
+            return 1
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+    except ValueError:
+        print("RECORD=FAIL not JSON")
+        return 1
+    report = offline.verify(contract, record if isinstance(record, dict) else {})
+    for line in report.lines():
+        print(line)
+    return 0 if report.verified else 1
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -223,10 +262,20 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f'JSON object of Utility inputs, {{"<utility id>": {{"<param>": value}}}} (or ${ENV_INPUTS})',
     )
     prove_p.add_argument(
+        "--record",
+        default=os.environ.get(ENV_RECORD, ""),
+        help=f"Directory to write the run record and bound contract IR for `gluless verify` (or ${ENV_RECORD})",
+    )
+    prove_p.add_argument(
         "--mock",
         action="store_true",
         help="Use the ephemeral all-healthy Monitoring demo mock. Never implied: an empty --base-url is a config error",
     )
+
+    verify_p = sub.add_parser("verify", help="Re-check a run record against its contract, offline")
+    verify_p.add_argument("--contract", required=True, help="Contract IR JSON (as `prove --record` writes it), or a .glu with --openapi")
+    verify_p.add_argument("--record", required=True, help="Run record JSON (RunStore snapshot or Result)")
+    verify_p.add_argument("--openapi", default="", help="Local OpenAPI file, only to bind a .glu contract")
     return parser
 
 
@@ -261,7 +310,22 @@ def main(argv: Optional[List[str]] = None) -> int:
             # Fail closed: an empty base URL never falls back to the all-healthy mock.
             print(f"missing --base-url or ${ENV_BASE_URL}; pass --mock explicitly for the demo mock", file=sys.stderr)
             return EX_CONFIG
-        return prove(contract_path, openapi_path, base_url, use_mock=bool(args.mock), inputs=inputs)
+        record_dir = Path(args.record).expanduser().resolve() if args.record.strip() else None
+        return prove(contract_path, openapi_path, base_url, use_mock=bool(args.mock), inputs=inputs, record_dir=record_dir)
+    if args.command == "verify":
+        contract_path = Path(args.contract).expanduser().resolve()
+        record_path = Path(args.record).expanduser().resolve()
+        for label, path in (("contract", contract_path), ("record", record_path)):
+            if not path.is_file():
+                print(f"{label} not found: {path}", file=sys.stderr)
+                return EX_CONFIG
+        openapi = None
+        if args.openapi:
+            if args.openapi.startswith(("http://", "https://")):
+                print("verify is offline: --openapi must be a local file", file=sys.stderr)
+                return EX_CONFIG
+            openapi = Path(args.openapi).expanduser().resolve()
+        return verify_record(contract_path, record_path, openapi)
     return 2
 
 
