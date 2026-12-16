@@ -292,14 +292,12 @@ def test_readback_and_evidence(mock_api_server, monitoring_utilities):
     assert state_evidence.provenance["run"] == "run-test-45"
     assert state_evidence.provenance["contract"] == contract.id
 
-    # Verify SHA-256 digest consistency
-    import hashlib
+    # Verify SHA-256 digest consistency: the IR canonical form, the one every digest uses
+    from gluless import ir
     canonical_data = {
         "kind": state_evidence.kind,
         "claim": state_evidence.claim,
         "source": state_evidence.source,
         "provenance": state_evidence.provenance
     }
-    serialized = json.dumps(canonical_data, sort_keys=True)
-    expected_digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
-    assert state_evidence.digest == expected_digest
+    assert state_evidence.digest == ir.digest(canonical_data)

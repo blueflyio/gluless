@@ -72,6 +72,15 @@ it. Native Gas City only: no scripts, no host edits outside the deploy.
 
 Owner: refinery. Bead: hq-5sfao.
 
+## After the fixed build order
+
+- Offline proof check: `gluless verify` (Python) and `Verify` (Go) re-derive a
+  run's verdict from its record and contract with no network; `prove --record`
+  keeps the record and the bound IR. One canonical form now covers every
+  digest, evidence included. Conformance gains the additive `verify/` family.
+- Next: hash-chained run ledger, so a record's evidence order and completeness
+  are themselves tamper-evident.
+
 ## Later
 
 - GitLab Goal: waits for a GitLab OpenAPI or MCP Utility surface to import; no shell or `glab` glue.

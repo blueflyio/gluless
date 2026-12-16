@@ -1,24 +1,31 @@
-import hashlib
-import json
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
+
+from gluless import ir
 
 
 @dataclass
 class Evidence:
     id: str
-    kind: str  # "state_observation" | "mutation_action"
+    kind: str  # "state_observation" | "mutation_action" | "evidence_check"
     claim: Dict[str, Any]
     source: Dict[str, Any]
     observed_at: str
     digest: str
     provenance: Dict[str, str]
 
+def evidence_digest(kind: str, claim: Dict[str, Any], source: Dict[str, Any], provenance: Dict[str, Any]) -> str:
+    """'sha256:<hex>' over the IR canonical form (gluless.ir) of the four
+    content fields. `observed_at` is not covered: it is when, not what. One
+    canonical form for contracts, approvals, plans and evidence, so any of them
+    can be re-derived offline by `gluless verify` in either runtime."""
+    return ir.digest({"kind": kind, "claim": claim, "source": source, "provenance": provenance})
+
+
 class EvidenceBuilder:
     """
-    Builds content-addressed Evidence: a SHA-256 digest over the canonical
-    (key-sorted) serialization of kind/claim/source/provenance. This is an
+    Builds content-addressed Evidence (see `evidence_digest`). This is an
     integrity digest, not a signature; signing belongs to an external
     EvidenceStore.
     """
@@ -44,19 +51,8 @@ class EvidenceBuilder:
             # Content-bound: the digest covers the exact contract (id@sha256) the run executed.
             provenance["contract_ref"] = contract_ref
 
-        # Create canonical dict for digest calculation
-        canonical_data = {
-            "kind": kind,
-            "claim": claim,
-            "source": source,
-            "provenance": provenance
-        }
-
-        # Deterministic sorting and serialization
-        serialized = json.dumps(canonical_data, sort_keys=True)
-        digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
-
-        evidence_id = f"evidence:{digest[:16]}"
+        digest = evidence_digest(kind, claim, source, provenance)
+        evidence_id = f"evidence:{digest.split(':', 1)[1][:16]}"
 
         return Evidence(
             id=evidence_id,

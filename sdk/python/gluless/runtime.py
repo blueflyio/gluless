@@ -540,7 +540,13 @@ class GluLessRuntime:
                     self.evidence_list.append(
                         EvidenceBuilder.build(
                             kind="evidence_check",
-                            claim={"observation": last_observation["evidence"], "requirements": checks},
+                            # The response facts the assertions read travel with the
+                            # check, so `gluless verify` can re-judge them offline.
+                            claim={
+                                "observation": last_observation["evidence"],
+                                "response": last_observation,
+                                "requirements": checks,
+                            },
                             source_utility=last_observation["utility"],
                             run_id=self.run_id,
                             contract_id=self.contract.id,
@@ -580,7 +586,16 @@ class GluLessRuntime:
                 self.evidence_list.append(
                     EvidenceBuilder.build(
                         kind="mutation_action",
-                        claim={"utility": proposed.id, "status_code": res.get("status_code"), "response": res.get("body")},
+                        # step + inputs let a verifier re-derive `action`, the digest an
+                        # approval binds to, without the run's process or network.
+                        claim={
+                            "utility": proposed.id,
+                            "step": step,
+                            "inputs": inputs_map.get(proposed.id, {}),
+                            "action": self._action_digest("mutation", step, proposed, inputs_map.get(proposed.id, {})),
+                            "status_code": res.get("status_code"),
+                            "response": res.get("body"),
+                        },
                         source_utility=proposed.id,
                         run_id=self.run_id,
                         contract_id=self.contract.id,

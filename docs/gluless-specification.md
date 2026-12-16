@@ -214,6 +214,18 @@ EvidenceRequirement ids that must hold (`null` = all declared). Re-observing
 state after the last mutation, and binding evidence to the contract digest, are
 runtime invariants rather than policy switches.
 
+Every digest GluLess emits (contract, approval, action, plan, evidence) is
+`sha256:` plus the hex SHA-256 of one canonical form: JSON, keys sorted, no
+insignificant whitespace, UTF-8, non-ASCII kept. An evidence `id` is
+`evidence:` plus the first 16 hex digits of its digest; `observed_at` is not
+covered. A `mutation_action` claim carries `step`, `inputs` and `action` (the
+digest an approval binds to); an `evidence_check` claim carries the
+`observation` it judged and the `response` facts its assertions read. With
+these, a run record can be re-judged offline by `gluless verify` (checks listed
+in `conformance/v0.1/README.md`). Digests make a record tamper-evident against
+its contract, not signed: that the observation is what the capability returned
+is still trusted.
+
 `Approval{ contract, action, utility, decision, approver, reason, ir_version }`
 is the approval record (`api/approval.schema.json`). `contract` is
 `<id>@sha256:<hex>`; `action` is the digest of the exact pending action the

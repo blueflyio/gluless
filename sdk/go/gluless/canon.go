@@ -17,8 +17,9 @@ import (
 
 // canonical serializes a JSON value the way Python's json.dumps does with
 // sort_keys=True. compact selects separators (",", ":") with non-ASCII kept
-// (the IR digest rule); otherwise (", ", ": ") with ASCII escaping (the
-// evidence digest rule). Byte-for-byte agreement with the reference runtime
+// (the IR canonical form behind every digest: contracts, approvals, actions,
+// plans, evidence); otherwise (", ", ": ") with ASCII escaping (json.dumps
+// defaults, for wire bodies and files). Byte-for-byte agreement with the reference runtime
 // is what lets a contract reference or an approval cross runtimes.
 func canonical(v any, compact bool) string {
 	var b strings.Builder

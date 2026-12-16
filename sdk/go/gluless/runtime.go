@@ -450,7 +450,9 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 			}
 			checks, unmet := r.checkEvidence(lastObservation)
 			r.evidence = append(r.evidence, buildEvidence("evidence_check",
-				map[string]any{"observation": lastObservation["evidence"], "requirements": checks},
+				// The response facts the assertions read travel with the check, so
+				// Verify can re-judge them offline.
+				map[string]any{"observation": lastObservation["evidence"], "response": lastObservation, "requirements": checks},
 				strOf(lastObservation["utility"]), r.runID, r.contract.ID, r.ref))
 			if len(unmet) > 0 {
 				return failed(fmt.Errorf("Goals hold but the evidence policy is unmet: %v", unmet))
@@ -492,7 +494,10 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 		}
 		observedSinceMutation = false
 		r.evidence = append(r.evidence, buildEvidence("mutation_action",
-			map[string]any{"utility": proposed.ID, "status_code": res.status, "response": res.body},
+			// step + inputs let a verifier re-derive action, the digest an approval binds to.
+			map[string]any{"utility": proposed.ID, "step": step, "inputs": inputsFor(opt, proposed.ID),
+				"action":      r.actionDigest("mutation", step, proposed, inputsFor(opt, proposed.ID)),
+				"status_code": res.status, "response": res.body},
 			proposed.ID, r.runID, r.contract.ID, r.ref))
 	}
 	return failed(errors.New("Max steps reached without goal satisfaction."))
