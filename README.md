@@ -119,8 +119,8 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | Limits (last match wins), approvals bound to the contract digest, budgets | Done |
 | Goal language, response validation, evidence policy | Done |
 | CLI `gluless prove` and pack check, run through the runtime | Done |
-| Offline proof check `gluless verify` (Python and Go `Verify`) | Done: re-derives a run's verdict from its record and the contract, no network |
-| Conformance suite v0.1 (22 SACT, 27 DACT, 13 VERIFY) | Done |
+| Offline proof check `gluless verify` (Python and Go `Verify`) | Done: re-derives a run's verdict from its record and the contract, no network; evidence is a hash-chained ledger whose head `prove` prints |
+| Conformance suite v0.1 (22 SACT, 27 DACT, 16 VERIFY) | Done |
 | Second runtime (Go, `sdk/go`) passing conformance v0.1 | Done (OpenAPI; refuses MCP and A2A before any call) |
 | Production run in Factory via `gluless-prove` (G2) | Waiting on the Factory deploy |
 
@@ -143,7 +143,7 @@ python3 -m gluless prove \
 python3 -m gluless prove --contract pack/assets/contracts/services-healthy.glu \
   --openapi api/openapi.yaml --mock --record /tmp/gluless-runs
 python3 -m gluless verify --contract /tmp/gluless-runs/<run>.contract.json \
-  --record /tmp/gluless-runs/<run>.json
+  --record /tmp/gluless-runs/<run>.json --head <LEDGER_HEAD printed by prove>
 
 # Pack check: needs a live API, never the mock (an empty base_url exits 78)
 GLULESS_BASE_URL=http://127.0.0.1:8000/v0 ./pack/assets/scripts/checks/gluless-check

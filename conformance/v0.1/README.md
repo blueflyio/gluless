@@ -90,6 +90,7 @@ Added after v0.1.0 and additive: no SACT or DACT file changed.
 ```json
 { "name": "...", "description": "...", "contract": { IR v0.1 document },
   "record": { run record: RunStore snapshot (run_id, contract_ref, status, evidence[], approvals[], plan[], budget) },
+  "head": "sha256:<hex>",   (optional: the ledger head pinned when the run ended)
   "expect": { "verified": true | false, "failed": ["<CHECK>", ...] } }
 ```
 
@@ -104,6 +105,7 @@ is verified only when all pass:
 | `CONTRACT_DIGEST` | `<id>@sha256:<hex>` of the given contract equals the record's `contract_ref` |
 | `CONTRACT_VALID` | The contract has no SACT violation |
 | `EVIDENCE` | Each evidence `digest` (IR canonical form over kind, claim, source, provenance) and `id`; provenance names this run and contract ref |
+| `LEDGER` | The evidence is one hash chain: the first item's `provenance.prev` is the run's genesis (`Digest({"contract": ref, "run": run, "ledger": "genesis"})`), each later one's is the digest before it; the last digest equals the record's `ledger_head` and, when the case gives one, `head` |
 | `AUTHORITY` | Every invoked utility (one per `state_observation` / `mutation_action`) is in the contract with the matching type and is `allow` under the Limits, or `approval_required` with an unused, approved Approval bound to this contract whose digest recomputes and, for a mutation, whose `action` equals the action digest re-derived from the claim's `step` and `inputs` |
 | `BUDGET` | `calls` and `spend` re-counted from the evidence within their ceilings; `wall_time_ms` as recorded |
 | `PLAN` | Each planning record's digest |

@@ -19,11 +19,15 @@ type Evidence struct {
 	Provenance map[string]string `json:"provenance"`
 }
 
-func buildEvidence(kind string, claim map[string]any, utility, runID, contractID, contractRef string) Evidence {
+func buildEvidence(kind string, claim map[string]any, utility, runID, contractID, contractRef, prev string) Evidence {
 	source := map[string]any{"utility": utility}
 	prov := map[string]string{"run": runID, "contract": contractID}
 	if contractRef != "" {
 		prov["contract_ref"] = contractRef
+	}
+	if prev != "" {
+		// Hash chain: the previous evidence's digest (or the run's genesis).
+		prov["prev"] = prev
 	}
 	digest := evidenceDigest(kind, claim, source, prov)
 	return Evidence{
@@ -55,4 +59,10 @@ func evidenceDigest(kind string, claim, source map[string]any, prov map[string]s
 
 func evidenceID(digest string) string {
 	return "evidence:" + strings.TrimPrefix(digest, "sha256:")[:16]
+}
+
+// ledgerGenesis is the prev of a run's first evidence: it binds the chain to
+// one run of one contract.
+func ledgerGenesis(contractRef, runID string) string {
+	return Digest(map[string]any{"contract": contractRef, "run": runID, "ledger": "genesis"})
 }

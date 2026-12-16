@@ -72,6 +72,19 @@ def _cases():
     yield "evidence-policy-rejudged", "A resealed response fact fails the assertion.", policy, _reseal(r, policy)
 
     r = _run(allow)
+    r["evidence"] = [e for e in r["evidence"] if e["kind"] != "mutation_action"]
+    yield "dropped-evidence-breaks-ledger", "The mutation's evidence removed; goals still hold.", allow, r
+
+    r = _run(allow)
+    pinned = r["ledger_head"]
+    r["evidence"] = [e for e in r["evidence"] if e["kind"] != "mutation_action"]
+    yield ("resealed-rewrite-fails-pinned-head", "Chain re-sealed after a drop; the head published at run end pins it.",
+           allow, _reseal(r, allow), pinned)
+
+    r = _run(gated, approve=True)
+    yield "resumed-run-matches-pinned-head", "One chain across the approval wait.", gated, r, r["ledger_head"]
+
+    r = _run(allow)
     r["status"] = "blocked"
     yield "unsatisfied-never-verifies", "Integrity holds; the run did not finish.", allow, r
 
@@ -80,9 +93,10 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for old in OUT.glob("*.json"):
         old.unlink()
-    for name, description, contract, record in _cases():
+    for name, description, contract, record, *pin in _cases():
         record = json.loads(json.dumps(copy.deepcopy(record)))
-        report = verify(contract, record)
+        head = pin[0] if pin else None
+        report = verify(contract, record, head=head)
         case = {
             "name": name,
             "description": description,
@@ -90,6 +104,8 @@ def main() -> None:
             "record": record,
             "expect": {"verified": report.verified, "failed": report.failed},
         }
+        if head is not None:
+            case["head"] = head
         (OUT / f"{name}.json").write_text(json.dumps(case, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
         print(name, report.verified, report.failed)
 

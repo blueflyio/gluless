@@ -38,6 +38,7 @@ class EvidenceBuilder:
         contract_id: str,
         observed_at: Optional[str] = None,
         contract_ref: Optional[str] = None,
+        prev: Optional[str] = None,
     ) -> Evidence:
         if not observed_at:
             observed_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -50,6 +51,10 @@ class EvidenceBuilder:
         if contract_ref:
             # Content-bound: the digest covers the exact contract (id@sha256) the run executed.
             provenance["contract_ref"] = contract_ref
+        if prev:
+            # Hash chain: the digest of the run's previous evidence (or its genesis),
+            # so dropping, inserting or reordering an item breaks every later digest.
+            provenance["prev"] = prev
 
         digest = evidence_digest(kind, claim, source, provenance)
         evidence_id = f"evidence:{digest.split(':', 1)[1][:16]}"
@@ -63,3 +68,8 @@ class EvidenceBuilder:
             digest=digest,
             provenance=provenance
         )
+
+
+def ledger_genesis(contract_ref: str, run_id: str) -> str:
+    """The `prev` of a run's first evidence: binds the chain to one run of one contract."""
+    return ir.digest({"contract": contract_ref, "run": run_id, "ledger": "genesis"})

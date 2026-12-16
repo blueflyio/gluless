@@ -220,9 +220,13 @@ insignificant whitespace, UTF-8, non-ASCII kept. An evidence `id` is
 `evidence:` plus the first 16 hex digits of its digest; `observed_at` is not
 covered. A `mutation_action` claim carries `step`, `inputs` and `action` (the
 digest an approval binds to); an `evidence_check` claim carries the
-`observation` it judged and the `response` facts its assertions read. With
-these, a run record can be re-judged offline by `gluless verify` (checks listed
-in `conformance/v0.1/README.md`). Digests make a record tamper-evident against
+`observation` it judged and the `response` facts its assertions read. Evidence
+is also a hash chain: `provenance.prev` is the previous item's digest (the first
+item's is the run's genesis digest over contract ref and run id), and the last
+digest is the run's `ledger_head`. With these, a run record can be re-judged
+offline by `gluless verify` (checks listed in `conformance/v0.1/README.md`);
+with the `ledger_head` published when the run ended (`--head`), a dropped,
+inserted or reordered item is detected even if every digest was re-sealed. Digests make a record tamper-evident against
 its contract, not signed: that the observation is what the capability returned
 is still trusted.
 
