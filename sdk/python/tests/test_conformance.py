@@ -192,6 +192,6 @@ def test_dact(path):
 def test_verify_case(path):
     """Offline verification reaches the case's verdict, failing exactly the named checks."""
     case = _load(path)
-    report = verify(Contract.model_validate(case["contract"]), case["record"])
+    report = verify(Contract.model_validate(case["contract"]), case["record"], head=case.get("head"))
     assert report.verified == case["expect"]["verified"], report.lines()
     assert report.failed == case["expect"]["failed"], report.lines()

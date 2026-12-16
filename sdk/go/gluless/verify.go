@@ -101,7 +101,11 @@ func without(m map[string]any, key string) map[string]any {
 }
 
 // Verify re-derives the verdict of one run record against contract c.
-func Verify(c *Contract, record map[string]any) Report {
+func Verify(c *Contract, record map[string]any) Report { return VerifyHead(c, record, "") }
+
+// VerifyHead is Verify with the ledger head published when the run ended
+// pinned: a record re-sealed after any rewrite no longer matches it.
+func VerifyHead(c *Contract, record map[string]any, head string) Report {
 	var rep Report
 	add := func(name string, ok bool, detail string) {
 		rep.Checks = append(rep.Checks, VerifyCheck{Name: name, Passed: ok, Detail: detail})
@@ -163,6 +167,34 @@ func Verify(c *Contract, record map[string]any) Report {
 		add("EVIDENCE", false, strings.Join(bad, "; "))
 	} else {
 		add("EVIDENCE", true, fmt.Sprintf("%d digests recompute", len(evidence)))
+	}
+
+	// LEDGER: one chain from genesis, ending where the record and the pin say.
+	link := ledgerGenesis(ref, run)
+	broken := []string{}
+	for i, ev := range evidence {
+		if strOf(mapOf(ev["provenance"])["prev"]) != link {
+			to := "genesis"
+			if i > 0 {
+				to = fmt.Sprintf("#%d", i-1)
+			}
+			broken = append(broken, fmt.Sprintf("#%d prev does not link to %s", i, to))
+		}
+		link = strOf(ev["digest"])
+	}
+	if h, ok := record["ledger_head"]; ok && h != nil && strOf(h) != link {
+		broken = append(broken, fmt.Sprintf("record ledger_head %v is not the chain head %s", h, link))
+	}
+	if head != "" && head != link {
+		broken = append(broken, fmt.Sprintf("chain head %s is not the pinned head %s", link, head))
+	}
+	switch {
+	case len(broken) > 0:
+		add("LEDGER", false, strings.Join(broken, "; "))
+	case head != "":
+		add("LEDGER", true, "head="+link+" (pinned)")
+	default:
+		add("LEDGER", true, "head="+link)
 	}
 
 	// AUTHORITY: every invocation shown by the evidence was permitted.

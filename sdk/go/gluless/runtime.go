@@ -43,6 +43,9 @@ type Result struct {
 	PendingApproval map[string]any       `json:"pending_approval"`
 	Approvals       []map[string]any     `json:"approvals"`
 	Budget          map[string]BudgetUse `json:"budget"`
+	// LedgerHead is the digest of the run's last evidence: the head of its
+	// hash chain. Publish it and VerifyHead detects any rewrite.
+	LedgerHead string `json:"ledger_head"`
 }
 
 // ApprovalBindingError is an approval that does not bind to this run's exact
@@ -84,6 +87,7 @@ func (r *Runtime) result(status, details string, failure string, pending map[str
 		Invocations: r.invocations, LimitDecisions: r.decisions, Evidence: r.evidence,
 		FinalState: deepCopy(r.world).(map[string]any), ContractRef: r.ref,
 		PendingApproval: pending, Approvals: r.approvals, Budget: map[string]BudgetUse{},
+		LedgerHead: r.ledgerHead(),
 	}
 	if failure != "" {
 		res.Failure = &failure
@@ -122,8 +126,16 @@ func (r *Runtime) snapshot(status string, step int, pending map[string]any) map[
 	return map[string]any{
 		"run_id": r.runID, "contract_ref": r.ref, "status": status, "step": step, "pending": p,
 		"world_state": r.world, "invocations": inv, "limit_decisions": dec, "evidence": ev,
-		"approvals": ap, "budget": budget,
+		"approvals": ap, "budget": budget, "ledger_head": r.ledgerHead(),
 	}
+}
+
+// ledgerHead is the digest of the latest evidence, or the run's genesis.
+func (r *Runtime) ledgerHead() string {
+	if n := len(r.evidence); n > 0 {
+		return r.evidence[n-1].Digest
+	}
+	return ledgerGenesis(r.ref, r.runID)
 }
 
 func asMaps(v any) []map[string]any {
@@ -423,7 +435,7 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 				}
 			}
 			r.evidence = append(r.evidence, buildEvidence("state_observation", deepCopy(r.world).(map[string]any),
-				reads[0].ID, r.runID, r.contract.ID, r.ref))
+				reads[0].ID, r.runID, r.contract.ID, r.ref, r.ledgerHead()))
 			observedSinceMutation = true
 			valid, _ := r.invocations[len(r.invocations)-1]["response_valid"].(bool)
 			checked, _ := r.invocations[len(r.invocations)-1]["response_schema_checked"].(bool)
@@ -453,7 +465,7 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 				// The response facts the assertions read travel with the check, so
 				// Verify can re-judge them offline.
 				map[string]any{"observation": lastObservation["evidence"], "response": lastObservation, "requirements": checks},
-				strOf(lastObservation["utility"]), r.runID, r.contract.ID, r.ref))
+				strOf(lastObservation["utility"]), r.runID, r.contract.ID, r.ref, r.ledgerHead()))
 			if len(unmet) > 0 {
 				return failed(fmt.Errorf("Goals hold but the evidence policy is unmet: %v", unmet))
 			}
@@ -498,7 +510,7 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 			map[string]any{"utility": proposed.ID, "step": step, "inputs": inputsFor(opt, proposed.ID),
 				"action":      r.actionDigest("mutation", step, proposed, inputsFor(opt, proposed.ID)),
 				"status_code": res.status, "response": res.body},
-			proposed.ID, r.runID, r.contract.ID, r.ref))
+			proposed.ID, r.runID, r.contract.ID, r.ref, r.ledgerHead()))
 	}
 	return failed(errors.New("Max steps reached without goal satisfaction."))
 }

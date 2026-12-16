@@ -14,6 +14,10 @@ Checks, in order (each one names what it re-derives):
     CONTRACT_VALID    the contract passes static validation (SACT)
     EVIDENCE          every evidence digest/id recomputes; provenance names this
                       run, contract and contract ref
+    LEDGER            the evidence is one hash chain from this run's genesis:
+                      each item's `prev` is the digest before it; the chain's
+                      head equals the record's ledger_head and, when given,
+                      the externally pinned head
     AUTHORITY         every invocation the evidence shows was permitted by the
                       contract's Limits; approval-gated ones carry an approved
                       Approval bound to this contract (and, for mutations, to
@@ -31,7 +35,9 @@ Checks, in order (each one names what it re-derives):
 
 What remains trusted: that the observation claim is what the capability
 returned. Digests make a record tamper-evident against its contract, not
-signed; signing belongs to an external store.
+signed; signing belongs to an external store. Without a pinned head, someone
+who rewrites a record can re-seal the whole chain; with the head published
+when the run ended (`prove` prints LEDGER_HEAD), any rewrite is detected.
 """
 
 from __future__ import annotations
@@ -40,7 +46,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from gluless import goals, ir, validate
-from gluless.evidence import evidence_digest
+from gluless.evidence import evidence_digest, ledger_genesis
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitEvaluator
 from gluless.models import Approval, Contract, UtilityType
 
@@ -87,7 +93,9 @@ def _budget_used(record: Dict[str, Any], dim: str) -> Optional[int]:
     return budget.get(key)
 
 
-def verify(contract: Contract, record: Dict[str, Any]) -> Report:
+def verify(contract: Contract, record: Dict[str, Any], head: Optional[str] = None) -> Report:
+    """Re-derive the run's verdict. `head` pins the ledger head published when
+    the run ended; without it the chain is checked for internal consistency."""
     report = Report()
     add = lambda name, ok, detail="": report.checks.append(Check(name, bool(ok), detail))  # noqa: E731
 
@@ -123,6 +131,21 @@ def verify(contract: Contract, record: Dict[str, Any]) -> Report:
             bad.append(f"#{i} provenance {prov} is not run={run} contract={ref}")
         by_digest[digest] = i
     add("EVIDENCE", not bad, "; ".join(bad) if bad else f"{len(evidence)} digests recompute")
+
+    # LEDGER: one chain from genesis, ending where the record and the pin say.
+    link = ledger_genesis(ref, run)
+    broken: List[str] = []
+    for i, ev in enumerate(evidence):
+        prov = ev.get("provenance") if isinstance(ev, dict) else None
+        if not isinstance(prov, dict) or prov.get("prev") != link:
+            broken.append(f"#{i} prev does not link to {'genesis' if i == 0 else f'#{i - 1}'}")
+        link = ev.get("digest") if isinstance(ev, dict) else None
+    if record.get("ledger_head") is not None and record.get("ledger_head") != link:
+        broken.append(f"record ledger_head {record.get('ledger_head')} is not the chain head {link}")
+    if head is not None and head != link:
+        broken.append(f"chain head {link} is not the pinned head {head}")
+    add("LEDGER", not broken, "; ".join(broken) if broken else
+        f"head={link}" + (" (pinned)" if head is not None else ""))
 
     # AUTHORITY: every invocation shown by the evidence was permitted.
     utilities = {u.id: u for u in contract.utilities}
