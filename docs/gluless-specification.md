@@ -109,6 +109,31 @@ No coercion: numbers equal only numbers, booleans only booleans, strings only
 strings; ordering compares numbers only; a path that does not resolve makes its
 predicate false (including `!=`); `all` over an empty list is false.
 
+## Planning (next valid action)
+
+The runtime asks a planner (`gluless.planner`) for one action per step and
+owns everything else. The planner sees a menu of the mutations the Limits
+permit (`allow`, or `approval_required`); a denied Utility is never on it, so
+no planner can propose it (CNA). The chosen action is authorized again before
+it is sent, so a planner's choice is never the policy decision (MOPD). A
+proposal off the menu fails the run before any I/O. When the Limits permit no
+mutation, the runtime authorizes the first one anyway and the Limit that
+denies it blocks the run (conformance: `denied-mutation-is-never-proposed`,
+`deny-blocks-mutation`).
+
+| Planner | Choice |
+|---------|--------|
+| `first` (default, both runtimes) | First permitted mutation in declaration order |
+| `goal-directed` | Untried in this run first, then goal relevance, then no approval needed, then declaration order |
+| `CallablePlanner(choose)` | Any external chooser, a model included, picking from the menu |
+
+Goal relevance is read from data already in the IR: a mutation whose declared
+2xx response schema names the paths an unmet Goal reads scores higher. It
+ranks; it never authorizes or proves. Every decision is recorded on
+`Result.plan` with the menu offered, the choice, the unmet goals and a digest
+(declared nondeterminism). Plan records are events, never evidence, and they
+persist across an approval resume.
+
 ## Evidence-Backed Completion
 
 A run is `satisfied` only when, on one observation made after the last
