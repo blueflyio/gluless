@@ -1,7 +1,9 @@
 package gluless
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -90,6 +92,76 @@ func provStrings(v any) (map[string]string, bool) {
 	return out, true
 }
 
+// finite reports a decoded JSON value whose numbers are all finite: a literal
+// such as 1e400 is not, matching the reference runtime.
+func finite(v any) bool {
+	switch x := v.(type) {
+	case json.Number:
+		if _, err := x.Int64(); err == nil || !strings.ContainsAny(string(x), ".eE") {
+			return true
+		}
+		f, err := x.Float64()
+		return err == nil && !math.IsInf(f, 0) && !math.IsNaN(f)
+	case float64:
+		return !math.IsInf(x, 0) && !math.IsNaN(x)
+	case []any:
+		for _, e := range x {
+			if !finite(e) {
+				return false
+			}
+		}
+	case map[string]any:
+		for _, e := range x {
+			if !finite(e) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// wellFormed is an evidence item with each field of its declared type.
+func wellFormed(ev map[string]any) bool {
+	if ev == nil {
+		return false
+	}
+	_, k := ev["kind"].(string)
+	claim, c := ev["claim"].(map[string]any)
+	source, s := ev["source"].(map[string]any)
+	_, p := provStrings(ev["provenance"])
+	_, d := ev["digest"].(string)
+	_, i := ev["id"].(string)
+	return k && c && s && p && d && i && finite(claim) && finite(source)
+}
+
+var approvalKeys = []string{"contract", "action", "utility", "decision", "approver", "reason", "ir_version", "digest"}
+
+// approvalOK is exactly the Approval IR keys plus its digest, each of its type.
+func approvalOK(a map[string]any) bool {
+	if a == nil || len(a) != len(approvalKeys) {
+		return false
+	}
+	for _, k := range approvalKeys {
+		if _, ok := a[k]; !ok {
+			return false
+		}
+	}
+	for _, k := range []string{"contract", "action", "utility", "approver", "digest"} {
+		if _, ok := a[k].(string); !ok {
+			return false
+		}
+	}
+	if d := a["decision"]; d != "approved" && d != "denied" {
+		return false
+	}
+	if r := a["reason"]; r != nil {
+		if _, ok := r.(string); !ok {
+			return false
+		}
+	}
+	return a["ir_version"] == IRVersion
+}
+
 func without(m map[string]any, key string) map[string]any {
 	out := map[string]any{}
 	for k, v := range m {
@@ -100,17 +172,32 @@ func without(m map[string]any, key string) map[string]any {
 	return out
 }
 
-// Verify re-derives the verdict of one run record against contract c.
+// DecodeRecord decodes a run record the way Verify expects it: numbers kept
+// as json.Number, so digests re-derive byte-for-byte.
+func DecodeRecord(data []byte) (map[string]any, error) { return loadState(data) }
+
+// Verify re-derives the verdict of one run record (decoded with DecodeRecord)
+// against contract c. Malformed input fails a check; it never panics.
 func Verify(c *Contract, record map[string]any) Report { return VerifyHead(c, record, "") }
 
 // VerifyHead is Verify with the ledger head published when the run ended
-// pinned: a record re-sealed after any rewrite no longer matches it.
-func VerifyHead(c *Contract, record map[string]any, head string) Report {
-	var rep Report
+// pinned ("" is no pin): a record re-sealed after any rewrite of its evidence
+// or approvals no longer matches it.
+func VerifyHead(c *Contract, record map[string]any, head string) (rep Report) {
+	defer func() {
+		if p := recover(); p != nil {
+			rep.Checks = append(rep.Checks, VerifyCheck{Name: "RECORD", Passed: false,
+				Detail: fmt.Sprintf("verifier could not read the record: %v", p)})
+		}
+	}()
 	add := func(name string, ok bool, detail string) {
 		rep.Checks = append(rep.Checks, VerifyCheck{Name: name, Passed: ok, Detail: detail})
 	}
 
+	if record == nil {
+		add("RECORD", false, "not a run record: not a JSON object")
+		return rep
+	}
 	run := strOf(record["run_id"])
 	if run == "" {
 		run = strOf(record["run"])
@@ -120,11 +207,7 @@ func VerifyHead(c *Contract, record map[string]any, head string) Report {
 		add("RECORD", false, "not a run record: needs run_id (or run), contract_ref and an evidence list")
 		return rep
 	}
-	evidence := make([]map[string]any, len(evList))
-	for i, e := range evList {
-		evidence[i] = mapOf(e)
-	}
-	add("RECORD", true, fmt.Sprintf("run=%s status=%v evidence=%d", run, record["status"], len(evidence)))
+	add("RECORD", true, fmt.Sprintf("run=%s status=%v evidence=%d", run, record["status"], len(evList)))
 
 	ref := c.Ref()
 	if got := strOf(record["contract_ref"]); got == ref {
@@ -141,25 +224,28 @@ func VerifyHead(c *Contract, record map[string]any, head string) Report {
 	add("CONTRACT_VALID", len(vs) == 0, strings.Join(msgs, "; "))
 
 	// EVIDENCE: integrity and binding of every item.
+	// A malformed item is kept in place (so positions still count) as an
+	// empty, kindless item.
 	bad := []string{}
 	byDigest := map[string]int{}
-	for i, ev := range evidence {
-		claim, cok := ev["claim"].(map[string]any)
-		source, sok := ev["source"].(map[string]any)
-		prov, pok := provStrings(ev["provenance"])
-		kind, kok := ev["kind"].(string)
-		if ev == nil || !cok || !sok || !pok || !kok {
+	evidence := make([]map[string]any, len(evList))
+	for i, e := range evList {
+		ev := mapOf(e)
+		if !wellFormed(ev) {
 			bad = append(bad, fmt.Sprintf("#%d malformed", i))
+			evidence[i] = map[string]any{}
 			continue
 		}
-		digest := evidenceDigest(kind, claim, source, prov)
+		evidence[i] = ev
+		prov, _ := provStrings(ev["provenance"])
+		digest := evidenceDigest(strOf(ev["kind"]), mapOf(ev["claim"]), mapOf(ev["source"]), prov)
 		if strOf(ev["digest"]) != digest {
 			bad = append(bad, fmt.Sprintf("#%d digest %s != %s", i, strOf(ev["digest"]), digest))
 		} else if strOf(ev["id"]) != evidenceID(digest) {
 			bad = append(bad, fmt.Sprintf("#%d id %s does not match its digest", i, strOf(ev["id"])))
 		}
 		if prov["run"] != run || prov["contract"] != c.ID || prov["contract_ref"] != ref {
-			bad = append(bad, fmt.Sprintf("#%d provenance %v is not run=%s contract=%s", i, prov, run, ref))
+			bad = append(bad, fmt.Sprintf("#%d provenance is not run=%s contract=%s", i, run, ref))
 		}
 		byDigest[digest] = i
 	}
@@ -172,8 +258,9 @@ func VerifyHead(c *Contract, record map[string]any, head string) Report {
 	// LEDGER: one chain from genesis, ending where the record and the pin say.
 	link := ledgerGenesis(ref, run)
 	broken := []string{}
-	for i, ev := range evidence {
-		if strOf(mapOf(ev["provenance"])["prev"]) != link {
+	for i, e := range evList {
+		ev := mapOf(e)
+		if prev, ok := mapOf(ev["provenance"])["prev"].(string); !ok || prev != link {
 			to := "genesis"
 			if i > 0 {
 				to = fmt.Sprintf("#%d", i-1)
@@ -182,8 +269,10 @@ func VerifyHead(c *Contract, record map[string]any, head string) Report {
 		}
 		link = strOf(ev["digest"])
 	}
-	if h, ok := record["ledger_head"]; ok && h != nil && strOf(h) != link {
-		broken = append(broken, fmt.Sprintf("record ledger_head %v is not the chain head %s", h, link))
+	if h, ok := record["ledger_head"]; ok && h != nil {
+		if hs, isStr := h.(string); !isStr || hs != link {
+			broken = append(broken, fmt.Sprintf("record ledger_head %v is not the chain head %s", h, link))
+		}
 	}
 	if head != "" && head != link {
 		broken = append(broken, fmt.Sprintf("chain head %s is not the pinned head %s", link, head))
@@ -242,14 +331,20 @@ func VerifyHead(c *Contract, record map[string]any, head string) Report {
 	}
 
 	// PLAN: planning decisions are declared nondeterminism; each is digest-bound.
-	plans, _ := record["plan"].([]any)
 	planBad := []string{}
+	var plans []any
+	if p, has := record["plan"]; has && p != nil {
+		var ok bool
+		if plans, ok = p.([]any); !ok {
+			planBad = append(planBad, "plan is not a list")
+		}
+	}
 	for i, p := range plans {
 		pm := mapOf(p)
 		body := without(pm, "digest")
 		body["contract"], body["run"] = ref, run
-		if Digest(body) != strOf(pm["digest"]) {
-			planBad = append(planBad, fmt.Sprintf("#%d step %v", i, pm["step"]))
+		if pm == nil || !finite(pm) || Digest(body) != strOf(pm["digest"]) {
+			planBad = append(planBad, fmt.Sprintf("#%d", i))
 		}
 	}
 	if len(planBad) > 0 {
@@ -265,13 +360,15 @@ func VerifyHead(c *Contract, record map[string]any, head string) Report {
 	} else {
 		final = evidence[len(evidence)-1]
 		claim := mapOf(final["claim"])
-		idx, ok := byDigest[strOf(claim["observation"])]
+		obs, isStr := claim["observation"].(string)
+		idx, ok := byDigest[obs]
+		ok = ok && isStr
 		switch {
 		case !ok || strOf(evidence[idx]["kind"]) != "state_observation":
 			add("COMPLETION", false, fmt.Sprintf("evidence_check names observation %v, not in the record", claim["observation"]))
 		case mutatedAfter(evidence[idx+1:]):
 			add("COMPLETION", false, "goals were judged on state observed before the last mutation")
-		case strOf(mapOf(claim["response"])["evidence"]) != strOf(claim["observation"]):
+		case mapOf(claim["response"]) == nil || strOf(mapOf(claim["response"])["evidence"]) != strOf(claim["observation"]):
 			add("COMPLETION", false, "response facts are not those of the named observation")
 		default:
 			observation = evidence[idx]
@@ -301,11 +398,7 @@ func VerifyHead(c *Contract, record map[string]any, head string) Report {
 			ctx[k] = v
 		}
 		fclaim := mapOf(final["claim"])
-		response := mapOf(fclaim["response"])
-		if response == nil {
-			response = map[string]any{}
-		}
-		ctx["response"] = response
+		ctx["response"] = fclaim["response"]
 		var required map[string]bool
 		if c.EvidenceRequired != nil {
 			required = map[string]bool{}
@@ -326,9 +419,9 @@ func VerifyHead(c *Contract, record map[string]any, head string) Report {
 				failing = append(failing, req.ID)
 			}
 		}
-		recorded, _ := fclaim["requirements"].([]any)
+		// Compare canonical forms: 1 is not true in the record.
 		switch {
-		case recorded == nil || canonical(recorded, true) != canonical(expected, true):
+		case canonical(map[string]any{"r": fclaim["requirements"]}, true) != canonical(map[string]any{"r": expected}, true):
 			add("EVIDENCE_POLICY", false, "recorded requirement results differ from re-evaluation")
 		case len(failing) > 0:
 			add("EVIDENCE_POLICY", false, "unmet: "+strings.Join(failing, ", "))
@@ -364,36 +457,34 @@ func budgetUsed(record map[string]any, dim string) (float64, bool) {
 
 func verifyAuthority(c *Contract, record map[string]any, evidence []map[string]any, utilities map[string]*Utility,
 	ref, run string, add func(string, bool, string)) {
+	problems := []string{}
 	approvals := []map[string]any{}
-	list, _ := record["approvals"].([]any)
-	for _, a := range list {
+	// Approvals come from the ledger; the record's list is only a copy of them.
+	listed := []any{}
+	for _, ev := range evidence {
+		if strOf(ev["kind"]) == "approval" {
+			listed = append(listed, ev["claim"])
+		}
+	}
+	copied := record["approvals"]
+	if copied == nil {
+		copied = []any{}
+	}
+	if canonical(map[string]any{"a": copied}, true) != canonical(map[string]any{"a": listed}, true) {
+		problems = append(problems, "record approvals differ from the approvals in the ledger")
+	}
+	for j, a := range listed {
 		am := mapOf(a)
-		body := without(am, "digest")
-		d := strOf(body["decision"])
-		if strOf(body["contract"]) == "" || strOf(body["action"]) == "" || strOf(body["utility"]) == "" ||
-			strOf(body["approver"]) == "" || (d != "approved" && d != "denied") {
-			add("AUTHORITY", false, fmt.Sprintf("approval %v is not an Approval", am["digest"]))
-			return
-		}
-		if Digest(body) != strOf(am["digest"]) {
-			add("AUTHORITY", false, fmt.Sprintf("approval digest %v does not recompute", am["digest"]))
-			return
-		}
-		if strOf(body["contract"]) == ref && d == "approved" {
+		switch {
+		case !approvalOK(am):
+			problems = append(problems, fmt.Sprintf("approval #%d is not an Approval", j))
+		case Digest(without(am, "digest")) != strOf(am["digest"]):
+			problems = append(problems, fmt.Sprintf("approval #%d digest does not recompute", j))
+		case strOf(am["contract"]) == ref && am["decision"] == "approved":
 			approvals = append(approvals, am)
 		}
 	}
 	unused := append([]map[string]any{}, approvals...)
-	take := func(match func(map[string]any) bool) bool {
-		for i, a := range unused {
-			if match(a) {
-				unused = append(unused[:i], unused[i+1:]...)
-				return true
-			}
-		}
-		return false
-	}
-	problems := []string{}
 	invocations := 0
 	for i, ev := range evidence {
 		kind, ok := invocationKinds[strOf(ev["kind"])]
@@ -401,14 +492,25 @@ func verifyAuthority(c *Contract, record map[string]any, evidence []map[string]a
 			continue
 		}
 		invocations++
-		uid := strOf(mapOf(ev["source"])["utility"])
+		source := mapOf(ev["source"])
+		uid, _ := source["utility"].(string)
 		u := utilities[uid]
 		if u == nil {
-			problems = append(problems, fmt.Sprintf("#%d %s is not a utility of this contract", i, uid))
+			problems = append(problems, fmt.Sprintf("#%d %v is not a utility of this contract", i, source["utility"]))
 			continue
 		}
 		if (kind == "mutation") != (u.Type == "mutation") {
 			problems = append(problems, fmt.Sprintf("#%d %s (%s) recorded as %s", i, uid, u.Type, kind))
+			continue
+		}
+		inputs, has := source["inputs"]
+		if !has {
+			inputs = map[string]any{}
+		}
+		action := Digest(map[string]any{"contract": ref, "run": run, "step": source["step"], "kind": kind,
+			"utility": uid, "inputs": inputs})
+		if a, isStr := source["action"].(string); !isStr || a != action {
+			problems = append(problems, fmt.Sprintf("#%d %s action digest does not recompute from its step and inputs", i, uid))
 			continue
 		}
 		effect := Evaluate(c, u).Effect
@@ -419,25 +521,16 @@ func verifyAuthority(c *Contract, record map[string]any, evidence []map[string]a
 			problems = append(problems, fmt.Sprintf("#%d %s is %s under the Limits", i, uid, effect))
 			continue
 		}
-		var found bool
-		if kind == "mutation" {
-			claim := mapOf(ev["claim"])
-			inputs, has := claim["inputs"]
-			if !has {
-				inputs = map[string]any{}
+		found := false
+		for k, a := range unused {
+			if strOf(a["action"]) == action && strOf(a["utility"]) == uid {
+				unused = append(unused[:k], unused[k+1:]...)
+				found = true
+				break
 			}
-			action := Digest(map[string]any{"contract": ref, "run": run, "step": claim["step"], "kind": "mutation",
-				"utility": uid, "inputs": inputs})
-			if strOf(claim["action"]) != action {
-				problems = append(problems, fmt.Sprintf("#%d %s action digest does not recompute", i, uid))
-				continue
-			}
-			found = take(func(a map[string]any) bool { return strOf(a["action"]) == action && strOf(a["utility"]) == uid })
-		} else {
-			found = take(func(a map[string]any) bool { return strOf(a["utility"]) == uid })
 		}
 		if !found {
-			problems = append(problems, fmt.Sprintf("#%d %s requires approval and no unused approved Approval binds to it", i, uid))
+			problems = append(problems, fmt.Sprintf("#%d %s requires approval and no unused approved Approval binds to its action", i, uid))
 		}
 	}
 	if len(problems) > 0 {

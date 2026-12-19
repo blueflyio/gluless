@@ -44,7 +44,8 @@ type Result struct {
 	Approvals       []map[string]any     `json:"approvals"`
 	Budget          map[string]BudgetUse `json:"budget"`
 	// LedgerHead is the digest of the run's last evidence: the head of its
-	// hash chain. Publish it and VerifyHead detects any rewrite.
+	// hash chain. Publish it and VerifyHead detects any rewrite of evidence or
+	// approvals (plan records and wall time are outside the chain).
 	LedgerHead string `json:"ledger_head"`
 }
 
@@ -195,6 +196,13 @@ func (r *Runtime) actionDigest(kind string, step int, u *Utility, inputs map[str
 	})
 }
 
+// invocation is step, inputs and action digest of one invocation, recorded in
+// its evidence source so a verifier can re-derive what an approval binds to.
+func (r *Runtime) invocation(kind string, step int, u *Utility, opt *Options) map[string]any {
+	in := inputsFor(opt, u.ID)
+	return map[string]any{"step": step, "inputs": in, "action": r.actionDigest(kind, step, u, in)}
+}
+
 func inputsFor(opt *Options, id string) map[string]any {
 	if in := opt.Inputs[id]; in != nil {
 		return in
@@ -253,6 +261,9 @@ func (r *Runtime) Resume(a Approval, opt Options) (*Result, error) {
 	model := a.Model()
 	model["digest"] = Digest(a.Model())
 	r.approvals = append(r.approvals, model)
+	// The approval joins the ledger, so a pinned head covers it too.
+	r.evidence = append(r.evidence, buildEvidence("approval", deepCopy(model).(map[string]any), a.Utility,
+		r.runID, r.contract.ID, r.ref, r.ledgerHead(), nil))
 	n, _ := toNumber(state["step"])
 	step := int(n)
 
@@ -435,7 +446,7 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 				}
 			}
 			r.evidence = append(r.evidence, buildEvidence("state_observation", deepCopy(r.world).(map[string]any),
-				reads[0].ID, r.runID, r.contract.ID, r.ref, r.ledgerHead()))
+				reads[0].ID, r.runID, r.contract.ID, r.ref, r.ledgerHead(), r.invocation("observation", step, reads[0], opt)))
 			observedSinceMutation = true
 			valid, _ := r.invocations[len(r.invocations)-1]["response_valid"].(bool)
 			checked, _ := r.invocations[len(r.invocations)-1]["response_schema_checked"].(bool)
@@ -465,7 +476,7 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 				// The response facts the assertions read travel with the check, so
 				// Verify can re-judge them offline.
 				map[string]any{"observation": lastObservation["evidence"], "response": lastObservation, "requirements": checks},
-				strOf(lastObservation["utility"]), r.runID, r.contract.ID, r.ref, r.ledgerHead()))
+				strOf(lastObservation["utility"]), r.runID, r.contract.ID, r.ref, r.ledgerHead(), nil))
 			if len(unmet) > 0 {
 				return failed(fmt.Errorf("Goals hold but the evidence policy is unmet: %v", unmet))
 			}
@@ -506,11 +517,8 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 		}
 		observedSinceMutation = false
 		r.evidence = append(r.evidence, buildEvidence("mutation_action",
-			// step + inputs let a verifier re-derive action, the digest an approval binds to.
-			map[string]any{"utility": proposed.ID, "step": step, "inputs": inputsFor(opt, proposed.ID),
-				"action":      r.actionDigest("mutation", step, proposed, inputsFor(opt, proposed.ID)),
-				"status_code": res.status, "response": res.body},
-			proposed.ID, r.runID, r.contract.ID, r.ref, r.ledgerHead()))
+			map[string]any{"utility": proposed.ID, "status_code": res.status, "response": res.body},
+			proposed.ID, r.runID, r.contract.ID, r.ref, r.ledgerHead(), r.invocation("mutation", step, proposed, opt)))
 	}
 	return failed(errors.New("Max steps reached without goal satisfaction."))
 }

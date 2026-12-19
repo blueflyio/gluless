@@ -86,10 +86,10 @@
     "evidence": [
       {
         "claim": {},
-        "digest": "sha256:560cf0b357978ebcf8539b300b2bc56c414d2ba89cd879330805854c27011f98",
-        "id": "evidence:560cf0b357978ebc",
+        "digest": "sha256:77bb78c20fb46c655dba22e3b8ca6e480050dd312d8683e54819f059eaa06144",
+        "id": "evidence:77bb78c20fb46c65",
         "kind": "state_observation",
-        "observed_at": "2026-12-16T21:39:05Z",
+        "observed_at": "2026-12-19T20:02:16Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:1bbcedb3bcaca0b54635da939dd04b86c0fc2068ee2f2e1345c4f49a9a2585e0",
@@ -97,35 +97,38 @@
           "run": "r1"
         },
         "source": {
+          "action": "sha256:4214faba1819f012a320a5e45cf2ae0c0ca518b96469d74ea14440ad53f4ce21",
+          "inputs": {},
+          "step": 0,
           "utility": "Ops.deploy.get"
         }
       },
       {
         "claim": {
-          "action": "sha256:1c992a9eda112e57c7873a5504efd9fcd7bf245267d4b7dd540c9c87de723f5d",
-          "inputs": {
-            "ref": "v1"
-          },
           "response": {
             "deploy": {
               "status": "dóne ✓"
             }
           },
           "status_code": 200,
-          "step": 0,
           "utility": "Ops.deploy.start"
         },
-        "digest": "sha256:ff57b5ca4f6040823f66e26028a1d107da364c27fa46ddbd8cdc47973dff1232",
-        "id": "evidence:ff57b5ca4f604082",
+        "digest": "sha256:8428b0fd04746e58d92c677b827dceef9e288baa49433ae49f179ec3f8ef6a9a",
+        "id": "evidence:8428b0fd04746e58",
         "kind": "mutation_action",
-        "observed_at": "2026-12-16T21:39:05Z",
+        "observed_at": "2026-12-19T20:02:16Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:1bbcedb3bcaca0b54635da939dd04b86c0fc2068ee2f2e1345c4f49a9a2585e0",
-          "prev": "sha256:560cf0b357978ebcf8539b300b2bc56c414d2ba89cd879330805854c27011f98",
+          "prev": "sha256:77bb78c20fb46c655dba22e3b8ca6e480050dd312d8683e54819f059eaa06144",
           "run": "r1"
         },
         "source": {
+          "action": "sha256:1c992a9eda112e57c7873a5504efd9fcd7bf245267d4b7dd540c9c87de723f5d",
+          "inputs": {
+            "ref": "v1"
+          },
+          "step": 0,
           "utility": "Ops.deploy.start"
         }
       },
@@ -135,26 +138,29 @@
             "status": "dóne ✓"
           }
         },
-        "digest": "sha256:6fe33ced79af689ade61d8ae74a6888daefeecec829ec0c6a6549b9c36370771",
-        "id": "evidence:6fe33ced79af689a",
+        "digest": "sha256:5e3d1dfdfe49df1b36a686cbbb7c235ed85f7f96145cffa5c6f9a000f7bf9ff8",
+        "id": "evidence:5e3d1dfdfe49df1b",
         "kind": "state_observation",
-        "observed_at": "2026-12-16T21:39:05Z",
+        "observed_at": "2026-12-19T20:02:16Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:1bbcedb3bcaca0b54635da939dd04b86c0fc2068ee2f2e1345c4f49a9a2585e0",
-          "prev": "sha256:ff57b5ca4f6040823f66e26028a1d107da364c27fa46ddbd8cdc47973dff1232",
+          "prev": "sha256:8428b0fd04746e58d92c677b827dceef9e288baa49433ae49f179ec3f8ef6a9a",
           "run": "r1"
         },
         "source": {
+          "action": "sha256:18cb7fa6a0589c325dac92aa1b9cb172bce0158cfefa9bd895f3e309f74f36ee",
+          "inputs": {},
+          "step": 1,
           "utility": "Ops.deploy.get"
         }
       },
       {
         "claim": {
-          "observation": "sha256:6fe33ced79af689ade61d8ae74a6888daefeecec829ec0c6a6549b9c36370771",
+          "observation": "sha256:5e3d1dfdfe49df1b36a686cbbb7c235ed85f7f96145cffa5c6f9a000f7bf9ff8",
           "requirements": [],
           "response": {
-            "evidence": "sha256:6fe33ced79af689ade61d8ae74a6888daefeecec829ec0c6a6549b9c36370771",
+            "evidence": "sha256:5e3d1dfdfe49df1b36a686cbbb7c235ed85f7f96145cffa5c6f9a000f7bf9ff8",
             "schema": {
               "valid": false
             },
@@ -162,14 +168,14 @@
             "utility": "Ops.deploy.get"
           }
         },
-        "digest": "sha256:6b99ed555633666bc129b13253fc1fc125cb84440711700fff11cd71ecfdaf37",
-        "id": "evidence:6b99ed555633666b",
+        "digest": "sha256:43faf7c451e5295220f889f591c0951c3167e831382f55b32b5525910b19874a",
+        "id": "evidence:43faf7c451e52952",
         "kind": "evidence_check",
-        "observed_at": "2026-12-16T21:39:05Z",
+        "observed_at": "2026-12-19T20:02:16Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:1bbcedb3bcaca0b54635da939dd04b86c0fc2068ee2f2e1345c4f49a9a2585e0",
-          "prev": "sha256:6fe33ced79af689ade61d8ae74a6888daefeecec829ec0c6a6549b9c36370771",
+          "prev": "sha256:5e3d1dfdfe49df1b36a686cbbb7c235ed85f7f96145cffa5c6f9a000f7bf9ff8",
           "run": "r1"
         },
         "source": {
@@ -200,7 +206,7 @@
         "utility": "Ops.deploy.get"
       }
     ],
-    "ledger_head": "sha256:6b99ed555633666bc129b13253fc1fc125cb84440711700fff11cd71ecfdaf37",
+    "ledger_head": "sha256:43faf7c451e5295220f889f591c0951c3167e831382f55b32b5525910b19874a",
     "limit_decisions": [
       {
         "constraints": [],

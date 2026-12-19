@@ -39,11 +39,16 @@ class EvidenceBuilder:
         observed_at: Optional[str] = None,
         contract_ref: Optional[str] = None,
         prev: Optional[str] = None,
+        invocation: Optional[Dict[str, Any]] = None,
     ) -> Evidence:
         if not observed_at:
             observed_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
-        source = {"utility": source_utility}
+        source: Dict[str, Any] = {"utility": source_utility}
+        if invocation is not None:
+            # The invocation this evidence stands for: {step, inputs, action}. With it
+            # a verifier re-derives `action`, the digest an approval binds to.
+            source.update(invocation)
         provenance = {
             "run": run_id,
             "contract": contract_id

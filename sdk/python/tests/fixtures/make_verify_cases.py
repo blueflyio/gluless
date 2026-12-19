@@ -71,6 +71,78 @@ def _cases():
     r["evidence"][-1]["claim"]["response"]["status"] = 500
     yield "evidence-policy-rejudged", "A resealed response fact fails the assertion.", policy, _reseal(r, policy)
 
+    # Shape parity: Python and Go accept exactly the same records.
+    def approval_variant(edit):
+        """Edit the approval in the ledger and in the record, then re-seal."""
+        r = _run(gated, approve=True)
+        for a in [r["approvals"][0]] + [e["claim"] for e in r["evidence"] if e["kind"] == "approval"]:
+            edit(a)
+            a["digest"] = ir.digest({k: v for k, v in a.items() if k != "digest"})
+        return _reseal(r, gated)
+
+    yield ("approval-missing-fields-is-not-an-approval", "Approval without reason and ir_version, digest resealed.",
+           gated, approval_variant(lambda a: [a.pop("reason"), a.pop("ir_version")]))
+    yield ("approval-extra-key-is-not-an-approval", "Approval with an undeclared key, digest resealed.",
+           gated, approval_variant(lambda a: a.__setitem__("note", "x")))
+    yield ("approval-empty-approver-is-well-formed", "An empty approver string is still a string.",
+           gated, approval_variant(lambda a: a.__setitem__("approver", "")))
+
+    r = _run(policy)
+    r["evidence"][-1]["claim"]["requirements"][0]["passed"] = 1
+    yield "requirement-passed-int-is-not-true", "Recorded passed: 1 where the runtime writes true.", policy, _reseal(r, policy)
+
+    r = _run(allow)
+    r["evidence"][0]["provenance"]["extra"] = 7
+    yield "provenance-non-string-is-malformed", "A provenance value that is not a string.", allow, r
+
+    r = _run(allow)
+    r["evidence"][0]["claim"]["deploy"] = {"size": "__HUGE__"}
+    yield "non-finite-number-is-malformed", "A claim number beyond float range (1e400).", allow, r
+
+    r = _run(allow)
+    r["evidence"][1] = "not evidence"
+    yield "evidence-item-not-object-fails-closed", "An evidence item that is a string.", allow, r
+
+    r = _run(allow)
+    r["evidence"][-1]["claim"]["response"] = "x"
+    yield "response-not-object-fails-closed", "evidence_check response facts that are a string.", allow, _reseal(r, allow)
+
+    r = _run(gated, approve=True)
+    r["approvals"] = ["x"]
+    yield "approval-not-object-fails-closed", "An approval that is a string.", gated, r
+
+    read_gated = _contract(["require approval for read", "allow Ops.deploy.start"])
+    ref = ir.contract_id_ref(read_gated)
+
+    def read_approval(action):
+        a = {"contract": ref, "action": action, "utility": "Ops.deploy.get", "decision": "approved",
+             "approver": "conformance", "reason": None, "ir_version": "0.1.0"}
+        return {**a, "digest": ir.digest(a)}
+
+    def with_read_approvals(action_for):
+        """Each gated read preceded, in the ledger, by the Approval for it."""
+        r = _reseal(_run(allow), read_gated)
+        evidence, approvals = [], []
+        for e in r["evidence"]:
+            if e["kind"] == "state_observation":
+                a = read_approval(action_for(e["source"]["action"]))
+                approvals.append(a)
+                evidence.append({"kind": "approval", "claim": a, "source": {"utility": "Ops.deploy.get"},
+                                 "provenance": dict(e["provenance"]), "observed_at": e["observed_at"],
+                                 "id": "", "digest": ""})
+            evidence.append(e)
+        r["evidence"], r["approvals"] = evidence, approvals
+        return _reseal(r, read_gated)
+
+    yield ("observation-approval-bound-to-action-verifies", "Each gated read carries its own Approval.", read_gated,
+           with_read_approvals(lambda action: action))
+    yield ("observation-approval-for-other-action-is-unauthorized", "Approvals naming the utility but another action.",
+           read_gated, with_read_approvals(lambda action: "sha256:" + "1" * 64))
+
+    r = _run(gated, approve=True)
+    r["approvals"].append(copy.deepcopy(r["approvals"][0]))
+    yield "approval-outside-ledger-is-unauthorized", "An approval added to the record but not to the ledger.", gated, r
+
     r = _run(allow)
     r["evidence"] = [e for e in r["evidence"] if e["kind"] != "mutation_action"]
     yield "dropped-evidence-breaks-ledger", "The mutation's evidence removed; goals still hold.", allow, r
@@ -84,6 +156,15 @@ def _cases():
     r = _run(gated, approve=True)
     yield "resumed-run-matches-pinned-head", "One chain across the approval wait.", gated, r, r["ledger_head"]
 
+    r = _run(gated, approve=True)
+    pinned = r["ledger_head"]
+    a = next(e["claim"] for e in r["evidence"] if e["kind"] == "approval")
+    a["approver"] = "someone-else"
+    a["digest"] = ir.digest({k: v for k, v in a.items() if k != "digest"})
+    r["approvals"] = [copy.deepcopy(a)]
+    yield ("resealed-approval-swap-fails-pinned-head", "An approval rewritten and the chain re-sealed.",
+           gated, _reseal(r, gated), pinned)
+
     r = _run(allow)
     r["status"] = "blocked"
     yield "unsatisfied-never-verifies", "Integrity holds; the run did not finish.", allow, r
@@ -94,19 +175,22 @@ def main() -> None:
     for old in OUT.glob("*.json"):
         old.unlink()
     for name, description, contract, record, *pin in _cases():
-        record = json.loads(json.dumps(copy.deepcopy(record)))
         head = pin[0] if pin else None
-        report = verify(contract, record, head=head)
         case = {
             "name": name,
             "description": description,
             "contract": contract.model_dump(mode="json"),
-            "record": record,
-            "expect": {"verified": report.verified, "failed": report.failed},
+            "record": copy.deepcopy(record),
+            "expect": {"verified": None, "failed": None},
         }
         if head is not None:
             case["head"] = head
-        (OUT / f"{name}.json").write_text(json.dumps(case, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
+        # Raw JSON a Python dict cannot hold: a number literal beyond float range.
+        text = json.dumps(case, indent=2, sort_keys=True, ensure_ascii=False).replace('"__HUGE__"', "1e400")
+        report = verify(contract, json.loads(text)["record"], head=head)
+        text = text.replace('"verified": null', f'"verified": {json.dumps(report.verified)}').replace(
+            '"failed": null', f'"failed": {json.dumps(report.failed)}')
+        (OUT / f"{name}.json").write_text(text + "\n", encoding="utf-8")
         print(name, report.verified, report.failed)
 
 

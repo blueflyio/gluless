@@ -19,8 +19,11 @@ type Evidence struct {
 	Provenance map[string]string `json:"provenance"`
 }
 
-func buildEvidence(kind string, claim map[string]any, utility, runID, contractID, contractRef, prev string) Evidence {
+func buildEvidence(kind string, claim map[string]any, utility, runID, contractID, contractRef, prev string, invocation map[string]any) Evidence {
 	source := map[string]any{"utility": utility}
+	for k, v := range invocation {
+		source[k] = v
+	}
 	prov := map[string]string{"run": runID, "contract": contractID}
 	if contractRef != "" {
 		prov["contract_ref"] = contractRef

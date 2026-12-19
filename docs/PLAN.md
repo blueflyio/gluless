@@ -80,7 +80,9 @@ Owner: refinery. Bead: hq-5sfao.
   digest, evidence included. Conformance gains the additive `verify/` family.
 - Hash-chained run ledger: each evidence item's `provenance.prev` links to the
   one before it from a per-run genesis; `prove` prints `LEDGER_HEAD`, and
-  `verify --head` detects any dropped, inserted or reordered item.
+  `verify --head` detects any dropped, inserted, reordered or re-sealed
+  evidence item or approval (approvals are ledger entries). Plan records and
+  wall time are outside the chain.
 
 ## Later
 

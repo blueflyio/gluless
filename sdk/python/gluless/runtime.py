@@ -246,6 +246,11 @@ class GluLessRuntime:
             return self.evidence_list[-1].digest
         return ledger_genesis(self.contract_ref, self.run_id)
 
+    def _invocation(self, kind: str, step: int, utility: Utility, inputs_map: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+        """step, inputs and action digest of one invocation, recorded in its evidence source."""
+        inputs = inputs_map.get(utility.id, {})
+        return {"step": step, "inputs": inputs, "action": self._action_digest(kind, step, utility, inputs)}
+
     def _action_digest(self, kind: str, step: int, utility: Utility, inputs: Dict[str, Any]) -> str:
         """Digest of one exact proposed action: contract, run, step, utility and inputs."""
         return ir.digest(
@@ -321,7 +326,20 @@ class GluLessRuntime:
             raise ApprovalBindingError("approval is bound to another action")
 
         self._restore(state)
-        self.approvals.append({**approval.model_dump(mode="json"), "digest": ir.digest(approval)})
+        record = {**approval.model_dump(mode="json"), "digest": ir.digest(approval)}
+        self.approvals.append(record)
+        # The approval joins the ledger, so a pinned head covers it too.
+        self.evidence_list.append(
+            EvidenceBuilder.build(
+                kind="approval",
+                claim=record,
+                source_utility=approval.utility,
+                run_id=self.run_id,
+                contract_id=self.contract.id,
+                contract_ref=self.contract_ref,
+                prev=self._ledger_head(),
+            )
+        )
         step = int(state["step"])
 
         if approval.decision != ApprovalDecision.APPROVED:
@@ -511,6 +529,7 @@ class GluLessRuntime:
                             kind="state_observation",
                             claim=self.world_state.copy(),
                             source_utility=reads[0].id,
+                            invocation=self._invocation("observation", step, reads[0], inputs_map),
                             run_id=self.run_id,
                             contract_id=self.contract.id,
                             contract_ref=self.contract_ref,
@@ -596,17 +615,9 @@ class GluLessRuntime:
                 self.evidence_list.append(
                     EvidenceBuilder.build(
                         kind="mutation_action",
-                        # step + inputs let a verifier re-derive `action`, the digest an
-                        # approval binds to, without the run's process or network.
-                        claim={
-                            "utility": proposed.id,
-                            "step": step,
-                            "inputs": inputs_map.get(proposed.id, {}),
-                            "action": self._action_digest("mutation", step, proposed, inputs_map.get(proposed.id, {})),
-                            "status_code": res.get("status_code"),
-                            "response": res.get("body"),
-                        },
+                        claim={"utility": proposed.id, "status_code": res.get("status_code"), "response": res.get("body")},
                         source_utility=proposed.id,
+                        invocation=self._invocation("mutation", step, proposed, inputs_map),
                         run_id=self.run_id,
                         contract_id=self.contract.id,
                         contract_ref=self.contract_ref,

@@ -70,7 +70,13 @@ def _reseal(record, contract):
         claim = ev["claim"]
         if ev["kind"] == "evidence_check":
             claim["observation"] = old_to_new.get(claim["observation"], claim["observation"])
-            claim["response"]["evidence"] = claim["observation"]
+            if isinstance(claim["response"], dict):
+                claim["response"]["evidence"] = claim["observation"]
+        if "action" in ev["source"]:
+            kind = {"state_observation": "observation", "mutation_action": "mutation"}[ev["kind"]]
+            ev["source"]["action"] = ir.digest({"contract": ref, "run": record["run_id"], "step": ev["source"]["step"],
+                                                "kind": kind, "utility": ev["source"]["utility"],
+                                                "inputs": ev["source"]["inputs"]})
         ev["provenance"]["contract_ref"] = ref
         ev["provenance"]["prev"] = link
         new = evidence_digest(ev["kind"], claim, ev["source"], ev["provenance"])
@@ -205,6 +211,67 @@ def test_unsatisfied_record_never_verifies():
 
 def test_not_a_record():
     assert verify(_contract(["allow *"]), {"hello": 1}).failed == ["RECORD"]
+    assert verify(_contract(["allow *"]), ["not", "a", "record"]).failed == ["RECORD"]
+
+
+@pytest.mark.parametrize("mangle", [
+    lambda r: r["evidence"].__setitem__(0, "x"),
+    lambda r: r["evidence"][0].__setitem__("provenance", []),
+    lambda r: r["evidence"][-1]["claim"].__setitem__("response", "x"),
+    lambda r: r.__setitem__("approvals", ["x"]),
+    lambda r: r.__setitem__("plan", "x"),
+    lambda r: r["evidence"][0]["source"].__setitem__("utility", ["x"]),
+])
+def test_hostile_record_fails_closed_without_raising(mangle):
+    contract = _contract(["allow *"])
+    record = _run(contract)
+    mangle(record)
+    report = verify(contract, record)
+    assert not report.verified and report.lines()[-1] == "VERIFIED=NO"
+
+
+def test_observation_approval_binds_to_its_action():
+    """A read under approval needs an Approval for that exact observation, not just its utility."""
+    record = _run(_contract(["allow *"]))
+    gated = _contract(["require approval for read", "allow Ops.deploy.start"])
+    record = _reseal(record, gated)
+    ref = ir.contract_id_ref(gated)
+
+    def approval(action):
+        a = {"contract": ref, "action": action, "utility": "Ops.deploy.get", "decision": "approved",
+             "approver": "t", "reason": None, "ir_version": "0.1.0"}
+        return {**a, "digest": ir.digest(a)}
+
+    def gate(action_for):
+        r = copy.deepcopy(record)
+        evidence, approvals = [], []
+        for e in r["evidence"]:
+            if e["kind"] == "state_observation":
+                a = approval(action_for(e["source"]["action"]))
+                approvals.append(a)
+                evidence.append({"kind": "approval", "claim": a, "source": {"utility": "Ops.deploy.get"},
+                                 "provenance": dict(e["provenance"]), "id": "", "digest": ""})
+            evidence.append(e)
+        r["evidence"], r["approvals"] = evidence, approvals
+        return _reseal(r, gated)
+
+    assert verify(gated, gate(lambda a: a)).verified
+    assert verify(gated, gate(lambda a: "sha256:" + "1" * 64)).failed == ["AUTHORITY"]
+
+
+def test_approvals_are_read_from_the_ledger():
+    contract = _contract(["allow read", "require approval for Ops.deploy.start"])
+    record = _run(contract, approve=True)
+    assert [e["kind"] for e in record["evidence"]].count("approval") == 1
+    pinned = record["ledger_head"]
+    extra = copy.deepcopy(record)
+    extra["approvals"].append(copy.deepcopy(extra["approvals"][0]))
+    assert verify(contract, extra, head=pinned).failed == ["AUTHORITY"]
+
+
+def test_empty_head_is_no_pin():
+    contract = _contract(["allow *"])
+    assert verify(contract, _run(contract), head="").verified
 
 
 # --- CLI: prove --record, then verify with the network gone -----------------
