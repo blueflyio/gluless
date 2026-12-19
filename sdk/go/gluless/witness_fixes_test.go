@@ -56,6 +56,48 @@ func TestBudgetRestoreKeepsIntegersExact(t *testing.T) {
 	}
 }
 
+// Stored counters read as the reference runtime's int() reads them.
+func TestToInt64MatchesPythonInt(t *testing.T) {
+	cases := map[string]int64{`1.5`: 1, `-1.5`: -1, `"7"`: 7, `true`: 1, `9007199254740993`: 9007199254740993,
+		`1e30`: math.MaxInt64, `99999999999999999999`: math.MaxInt64}
+	for in, want := range cases {
+		v, err := decodeJSON([]byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := toInt64(v); !ok || got != want {
+			t.Errorf("toInt64(%s) = %d, %v; want %d", in, got, ok, want)
+		}
+	}
+}
+
+// CPython's json.loads refuses integer literals over 4300 digits; so does Go.
+func TestIntegerDigitLimit(t *testing.T) {
+	if _, err := decodeJSON([]byte(strings.Repeat("9", 4300))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodeJSON([]byte(`{"n": ` + strings.Repeat("9", 4301) + `}`)); err == nil {
+		t.Fatal("4301-digit integer decoded")
+	}
+	if _, err := ParseGoal("n == " + strings.Repeat("9", 4301)); err == nil {
+		t.Fatal("4301-digit goal literal parsed")
+	}
+}
+
+// A spend that would pass int64 is compared exactly, never wrapped or saturated.
+func TestSpendCheckIsExact(t *testing.T) {
+	cost := int64(1) << 62
+	b := &budgetAccount{ceilings: map[string]int64{"spend": math.MaxInt64}, spend: 3 * (cost / 2) * 1}
+	if err := b.check(&Utility{ID: "U", Cost: &cost}); err == nil {
+		t.Fatal("spend 2^62*1.5 + 2^62 passed a MaxInt64 ceiling")
+	}
+	b.spend = math.MinInt64 + 5
+	small := int64(1)
+	if err := b.check(&Utility{ID: "U", Cost: &small}); err != nil {
+		t.Fatalf("negative restored spend refused a call Python allows: %v", err)
+	}
+}
+
 func TestAddSatNeverWraps(t *testing.T) {
 	if got := addSat(math.MaxInt64-1, 5); got != math.MaxInt64 {
 		t.Fatalf("addSat = %d", got)

@@ -198,7 +198,33 @@ func decodeJSON(data []byte) (any, error) {
 	if dec.More() {
 		return nil, fmt.Errorf("trailing data after JSON value")
 	}
+	if !intDigitsOK(v) {
+		return nil, fmt.Errorf("integer literal longer than %d digits", maxIntDigits)
+	}
 	return v, nil
+}
+
+// intDigitsOK mirrors CPython's json.loads, which refuses integer literals
+// longer than maxIntDigits digits.
+func intDigitsOK(v any) bool {
+	switch x := v.(type) {
+	case json.Number:
+		s := string(x)
+		return strings.ContainsAny(s, ".eE") || len(strings.TrimLeft(s, "-")) <= maxIntDigits
+	case []any:
+		for _, e := range x {
+			if !intDigitsOK(e) {
+				return false
+			}
+		}
+	case map[string]any:
+		for _, e := range x {
+			if !intDigitsOK(e) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // deepCopy returns an independent copy of a decoded JSON value.

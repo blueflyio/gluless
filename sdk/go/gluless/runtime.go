@@ -242,9 +242,11 @@ func (r *Runtime) Resume(a Approval, opt Options) (*Result, error) {
 	if a.Decision != "approved" && a.Decision != "denied" {
 		return nil, &ApprovalBindingError{fmt.Sprintf("approval decision '%s' is neither approved nor denied", a.Decision)}
 	}
-	for _, e := range asMaps(state["evidence"]) {
+	items, _ := state["evidence"].([]any)
+	for _, item := range items {
+		e, _ := item.(map[string]any)
 		p, _ := e["provenance"].(map[string]any)
-		if f, _ := p["evidence_format"].(string); f != EvidenceFormat {
+		if f, isStr := p["evidence_format"].(string); !isStr || f != EvidenceFormat {
 			return nil, &ApprovalBindingError{fmt.Sprintf("run '%s' was recorded in evidence format %v; this runtime writes format %s and will not mix them in one record. Re-run the contract.", r.runID, p["evidence_format"], EvidenceFormat)}
 		}
 	}

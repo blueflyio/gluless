@@ -8,6 +8,7 @@ EFFECT_ALLOW = "allow"
 EFFECT_DENY = "deny"
 EFFECT_APPROVAL = "approval_required"
 EFFECT_BUDGET = "budget"
+INT64_MAX = 2**63 - 1
 
 #: Budget dimensions (Budget As Type). `calls` counts invocations, observations
 #: included; `wall_time_ms` is active run time; `spend` sums Utility.cost.
@@ -96,7 +97,9 @@ class LimitEvaluator:
             raise LimitRuleError(
                 f"Invalid budget '{action_pattern}': expected 'budget <{'|'.join(BUDGET_DIMENSIONS)}> <non-negative integer>'"
             )
-        return parts[1], int(parts[2])
+        # A ceiling is held as int64, as in every runtime: a larger one is the
+        # int64 maximum, which no counter can pass without failing the budget.
+        return parts[1], min(int(parts[2]), INT64_MAX)
 
     @classmethod
     def budgets(cls, contract: Contract) -> Dict[str, int]:

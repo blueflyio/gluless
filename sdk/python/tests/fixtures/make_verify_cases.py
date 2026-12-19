@@ -143,6 +143,14 @@ def _cases():
     r["evidence"][-2]["claim"]["deploy"]["status"] = big
     yield "integer-above-2-53-goal-is-exact", "2**53+1 resealed where the goal wants 2**53.", equal, _reseal(r, equal)
 
+    # Spend is summed exactly: three calls of 2**62 pass no int64 ceiling.
+    def costed(limits):
+        c = _contract(limits)
+        return c.model_copy(update={"utilities": [u.model_copy(update={"cost": 2**62}) for u in c.utilities]})
+    capped = costed(["allow *", "budget spend 9223372036854775807"])
+    yield "spend-beyond-int64-fails-budget", "Three calls of 2**62 against an int64-max spend ceiling.", capped, \
+        _reseal(_run(costed(["allow *"])), capped)
+
     r = _run(allow)
     r["status"] = "blocked"
     yield "unsatisfied-never-verifies", "Integrity holds; the run did not finish.", allow, r

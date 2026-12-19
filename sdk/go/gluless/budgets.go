@@ -3,6 +3,7 @@ package gluless
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"time"
 )
 
@@ -72,7 +73,9 @@ func (b *budgetAccount) check(u *Utility) error {
 		if u.Cost == nil {
 			return &BudgetExceededError{fmt.Sprintf("%s declares no cost; refused under a spend budget", u.ID)}
 		}
-		if *u.Cost > c-b.spend { // no overflow: 0 <= b.spend <= c
+		// Exact: spend+cost > c in unbounded integers, as the reference runtime
+		// computes it, whatever a restored (possibly edited) spend holds.
+		if sum := new(big.Int).Add(big.NewInt(b.spend), big.NewInt(*u.Cost)); sum.Cmp(big.NewInt(c)) > 0 {
 			return &BudgetExceededError{fmt.Sprintf("Budget exhausted: spend %d+%d > %d; %s not invoked", b.spend, *u.Cost, c, u.ID)}
 		}
 	}
