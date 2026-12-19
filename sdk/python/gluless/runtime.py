@@ -325,11 +325,13 @@ class GluLessRuntime:
         if approval.action != pending["action"]:
             raise ApprovalBindingError("approval is bound to another action")
 
-        formats = sorted({str((e.get("provenance") or {}).get("evidence_format")) for e in state.get("evidence") or []})
-        if any(f != EVIDENCE_FORMAT for f in formats):
-            raise ApprovalBindingError(
-                f"run '{self.run_id}' was recorded in evidence format {', '.join(formats)}; this runtime writes "
-                f"format {EVIDENCE_FORMAT} and will not mix them in one record. Re-run the contract.")
+        for item in state.get("evidence") or []:
+            prov = item.get("provenance") if isinstance(item, dict) else None
+            found = prov.get("evidence_format") if isinstance(prov, dict) else None
+            if found != EVIDENCE_FORMAT:  # exact: the string the runtime writes, nothing coerced
+                raise ApprovalBindingError(
+                    f"run '{self.run_id}' was recorded in evidence format {found!r}; this runtime writes "
+                    f"format {EVIDENCE_FORMAT!r} and will not mix them in one record. Re-run the contract.")
         self._restore(state)
         record = {**approval.model_dump(mode="json"), "digest": ir.digest(approval)}
         self.approvals.append(record)

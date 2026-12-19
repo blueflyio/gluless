@@ -229,8 +229,11 @@ version of this digest rule (format 2 had no `prev` chain; records before
 EVIDENCE and `resume` refuses a snapshot holding one with
 `ApprovalBindingError` before any I/O (re-run the contract), so an old record
 is refused, never misread or mixed. Numbers in records compare as JSON parses
-them: integer literals exactly, at any size, never rounded through float64 (so
-`9007199254740993 != 9007199254740992` in every runtime).
+them: integer literals exactly, never rounded through float64 (so
+`9007199254740993 != 9007199254740992` in every runtime), up to 4300 digits
+(CPython's limit; a longer literal is refused in every runtime). Budget
+ceilings are held as int64 (a larger one counts as 2^63-1) and spend is summed
+exactly against them.
 Evidence is also a hash chain: `provenance.prev` is the previous item's digest
 (the first item's is the run's genesis digest over contract ref and run id),
 and the last digest is the run's `ledger_head`. With these, a run record can be

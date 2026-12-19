@@ -309,14 +309,15 @@ func VerifyHead(c *Contract, record map[string]any, head string) (rep Report) {
 		over = append(over, fmt.Sprintf("calls %d > %d", len(invoked), n))
 	}
 	if n, ok := ceilings["spend"]; ok {
-		var spend int64
+		// Summed exactly (no int64 wrap or saturation), as the reference runtime does.
+		spend := new(big.Int)
 		for _, id := range invoked {
 			if u := utilities[id]; u != nil && u.Cost != nil {
-				spend = addSat(spend, *u.Cost)
+				spend.Add(spend, big.NewInt(*u.Cost))
 			}
 		}
-		if spend > n {
-			over = append(over, fmt.Sprintf("spend %d > %d", spend, n))
+		if spend.Cmp(big.NewInt(n)) > 0 {
+			over = append(over, fmt.Sprintf("spend %s > %d", spend, n))
 		}
 	}
 	if n, ok := ceilings["wall_time_ms"]; ok {

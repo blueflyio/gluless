@@ -19,10 +19,17 @@ type pyNum struct {
 	f     float64
 }
 
+// maxIntDigits is CPython's default int_max_str_digits: json.loads and int()
+// refuse an integer literal longer than this, so the Go runtime does too.
+const maxIntDigits = 4300
+
 // parsePyNum reads a number literal; an out-of-range float becomes ±Inf, as
 // Python's float() does.
 func parsePyNum(s string) (pyNum, bool) {
 	if !strings.ContainsAny(s, ".eE") {
+		if len(strings.TrimLeft(s, "+-")) > maxIntDigits {
+			return pyNum{}, false
+		}
 		i, ok := new(big.Int).SetString(strings.TrimPrefix(s, "+"), 10)
 		return pyNum{isInt: true, i: i}, ok
 	}
@@ -87,42 +94,54 @@ func pyEqual(a, b pyNum) bool {
 	return ok && c == 0
 }
 
-// toInt64 reads an integer-valued JSON number exactly. A json.Number integer
-// literal never passes through float64, so counters above 2^53 survive a
-// snapshot round-trip unchanged, as they do in the reference runtime.
+// toInt64 reads a stored counter the way the reference runtime's int() does:
+// integer literals exactly (never through float64, so values above 2^53
+// survive a snapshot round-trip), floats truncated toward zero, numeric
+// strings parsed, booleans as 1 and 0. Values beyond int64 saturate.
 func toInt64(v any) (int64, bool) {
 	switch x := v.(type) {
-	case json.Number:
-		if i, err := x.Int64(); err == nil {
-			return i, true
+	case bool:
+		if x {
+			return 1, true
 		}
-		f, err := x.Float64()
-		if err != nil || f != math.Trunc(f) || math.Abs(f) >= 1<<63 {
-			return 0, false
-		}
-		return int64(f), true
+		return 0, true
+	case string:
+		return toInt64(json.Number(strings.TrimSpace(x)))
 	case int:
 		return int64(x), true
 	case int64:
 		return x, true
 	case float64:
-		if x != math.Trunc(x) || math.Abs(x) >= 1<<63 {
+		return truncFloat(x)
+	case json.Number:
+		n, ok := parsePyNum(string(x))
+		if !ok {
 			return 0, false
 		}
-		return int64(x), true
+		if !n.isInt {
+			return truncFloat(n.f)
+		}
+		switch {
+		case n.i.IsInt64():
+			return n.i.Int64(), true
+		case n.i.Sign() > 0:
+			return math.MaxInt64, true
+		}
+		return math.MinInt64, true
 	}
 	return 0, false
 }
 
-// String renders the number as the reference runtime prints it.
-func (n pyNum) String() string {
-	if n.isInt {
-		if n.i == nil {
-			return "0"
-		}
-		return n.i.String()
+func truncFloat(f float64) (int64, bool) {
+	switch {
+	case math.IsNaN(f) || math.IsInf(f, 0):
+		return 0, false
+	case f >= math.MaxInt64:
+		return math.MaxInt64, true
+	case f <= math.MinInt64:
+		return math.MinInt64, true
 	}
-	return pyFloat(n.f)
+	return int64(math.Trunc(f)), true
 }
 
 // addSat adds two non-negative int64 values, saturating at MaxInt64 instead of

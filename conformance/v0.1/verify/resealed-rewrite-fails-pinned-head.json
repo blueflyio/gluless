@@ -90,7 +90,7 @@
         "digest": "sha256:375c676b5e856df9d4fa498e99f4f9d3cbfc57e3e27b7e9245fb4a18857b4735",
         "id": "evidence:375c676b5e856df9",
         "kind": "state_observation",
-        "observed_at": "2026-12-19T20:54:02Z",
+        "observed_at": "2026-12-19T21:00:40Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:e18e51117d1cc0d16e24d8816eb9a18c4b99165a8cdbce6ed0a5763880c6e874",
@@ -114,7 +114,7 @@
         "digest": "sha256:e5c03fb0e3b80b21a68663150253796ab91cc9c27f15ee4a081991b54831d431",
         "id": "evidence:e5c03fb0e3b80b21",
         "kind": "state_observation",
-        "observed_at": "2026-12-19T20:54:02Z",
+        "observed_at": "2026-12-19T21:00:40Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:e18e51117d1cc0d16e24d8816eb9a18c4b99165a8cdbce6ed0a5763880c6e874",
@@ -145,7 +145,7 @@
         "digest": "sha256:c2a84d27e279e6c2881acd3b1d93c3dcd9e2a21b4dd8040a1d2bd67a23c481dc",
         "id": "evidence:c2a84d27e279e6c2",
         "kind": "evidence_check",
-        "observed_at": "2026-12-19T20:54:02Z",
+        "observed_at": "2026-12-19T21:00:40Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:e18e51117d1cc0d16e24d8816eb9a18c4b99165a8cdbce6ed0a5763880c6e874",
