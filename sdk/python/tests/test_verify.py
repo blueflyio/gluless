@@ -297,3 +297,11 @@ def test_source_with_an_undeclared_key_is_refused_even_when_resealed():
     record = _run(contract)
     record["evidence"][0]["source"]["server"] = "https://elsewhere.example"
     assert verify(contract, _reseal(record, contract)).failed == ["EVIDENCE"]
+
+
+def test_budget_ceilings_are_ascii_digits_of_any_length():
+    from gluless.limits import INT64_MAX, LimitEvaluator, LimitRuleError
+    assert LimitEvaluator.parse_budget("budget spend " + "9" * 5000) == ("spend", INT64_MAX)
+    assert LimitEvaluator.parse_budget("budget spend 0007") == ("spend", 7)
+    with pytest.raises(LimitRuleError):
+        LimitEvaluator.parse_budget("budget spend \u0661\u0662")

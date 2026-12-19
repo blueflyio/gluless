@@ -230,8 +230,10 @@ is refused, never misread or mixed with format-2 items. Numbers in records
 compare as JSON parses them: integer literals exactly, never rounded through
 float64 (so `9007199254740993 != 9007199254740992` in every runtime), up to
 4300 digits (CPython's limit; a longer literal is refused in every runtime).
-Budget ceilings are held as int64 (a larger one counts as 2^63-1) and spend is
-summed exactly against them. With
+Budget ceilings are ASCII digits of any length, held as int64 (a larger one
+counts as 2^63-1), and spend is summed exactly against them. `resume` also
+refuses, before any I/O, a snapshot whose `evidence` is not a list or whose
+step or budget counters are not integers. With
 these, a run record can be re-judged offline by `gluless verify` (checks listed
 in `conformance/v0.1/README.md`). Digests make a record tamper-evident against
 its contract, not signed: that the observation is what the capability returned

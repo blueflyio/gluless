@@ -1,6 +1,7 @@
 package gluless
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -242,13 +243,8 @@ func (r *Runtime) Resume(a Approval, opt Options) (*Result, error) {
 	if a.Decision != "approved" && a.Decision != "denied" {
 		return nil, &ApprovalBindingError{fmt.Sprintf("approval decision '%s' is neither approved nor denied", a.Decision)}
 	}
-	items, _ := state["evidence"].([]any)
-	for _, item := range items {
-		e, _ := item.(map[string]any)
-		p, _ := e["provenance"].(map[string]any)
-		if f, isStr := p["evidence_format"].(string); !isStr || f != EvidenceFormat {
-			return nil, &ApprovalBindingError{fmt.Sprintf("run '%s' was recorded in evidence format %v; this runtime writes format %s and will not mix them in one record. Re-run the contract.", r.runID, p["evidence_format"], EvidenceFormat)}
-		}
+	if err := r.resumeGate(state); err != nil {
+		return nil, err
 	}
 	if err := r.restore(state); err != nil {
 		return nil, err
@@ -544,4 +540,50 @@ func (r *Runtime) checkEvidence(observation map[string]any) ([]any, []string) {
 		}
 	}
 	return checks, unmet
+}
+
+// resumeGate refuses, before any I/O, a snapshot this runtime cannot continue
+// as one record: evidence that is not a list of items in this runtime's
+// evidence format, or a step or budget counter that is not an integer.
+func (r *Runtime) resumeGate(state map[string]any) error {
+	items, ok := state["evidence"].([]any)
+	if !ok {
+		return &ApprovalBindingError{fmt.Sprintf("run '%s' has no evidence list; it cannot be resumed. Re-run the contract.", r.runID)}
+	}
+	for _, item := range items {
+		e, _ := item.(map[string]any)
+		p, _ := e["provenance"].(map[string]any)
+		if f, isStr := p["evidence_format"].(string); !isStr || f != EvidenceFormat {
+			return &ApprovalBindingError{fmt.Sprintf("run '%s' was recorded in evidence format %v; this runtime writes format %s and will not mix them in one record. Re-run the contract.", r.runID, p["evidence_format"], EvidenceFormat)}
+		}
+	}
+	counters := []any{state["step"]}
+	if b, isMap := state["budget"].(map[string]any); isMap {
+		for _, k := range []string{"calls", "spend", "elapsed_ms"} {
+			if v, has := b[k]; has {
+				counters = append(counters, v)
+			}
+		}
+	} else if state["budget"] != nil {
+		counters = append(counters, state["budget"])
+	}
+	for _, v := range counters {
+		if !isJSONInt(v) {
+			return &ApprovalBindingError{fmt.Sprintf("run '%s' has a step or budget counter that is not an integer: %v", r.runID, v)}
+		}
+	}
+	return nil
+}
+
+// isJSONInt is an integer as the reference runtime's json.loads yields one:
+// an integer literal, never a float, string, boolean or null.
+func isJSONInt(v any) bool {
+	switch x := v.(type) {
+	case json.Number:
+		n, ok := parsePyNum(string(x))
+		return ok && n.isInt
+	case int, int64:
+		return true
+	}
+	return false
 }

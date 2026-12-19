@@ -93,13 +93,15 @@ class LimitEvaluator:
         parts = action_pattern.split()
         if not parts or parts[0].lower() != "budget":
             return None
-        if len(parts) != 3 or parts[1] not in BUDGET_DIMENSIONS or not parts[2].isdigit():
+        if len(parts) != 3 or parts[1] not in BUDGET_DIMENSIONS or not re.fullmatch(r"[0-9]+", parts[2]):
             raise LimitRuleError(
                 f"Invalid budget '{action_pattern}': expected 'budget <{'|'.join(BUDGET_DIMENSIONS)}> <non-negative integer>'"
             )
         # A ceiling is held as int64, as in every runtime: a larger one is the
         # int64 maximum, which no counter can pass without failing the budget.
-        return parts[1], min(int(parts[2]), INT64_MAX)
+        digits = parts[2].lstrip("0") or "0"
+        # Compared as text first: int() refuses literals over 4300 digits.
+        return parts[1], INT64_MAX if len(digits) > 19 else min(int(digits), INT64_MAX)
 
     @classmethod
     def budgets(cls, contract: Contract) -> Dict[str, int]:
