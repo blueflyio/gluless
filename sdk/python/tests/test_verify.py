@@ -69,7 +69,13 @@ def _reseal(record, contract):
         claim = ev["claim"]
         if ev["kind"] == "evidence_check":
             claim["observation"] = old_to_new.get(claim["observation"], claim["observation"])
-            claim["response"]["evidence"] = claim["observation"]
+            if isinstance(claim["response"], dict):
+                claim["response"]["evidence"] = claim["observation"]
+        if "action" in ev["source"]:
+            kind = {"state_observation": "observation", "mutation_action": "mutation"}[ev["kind"]]
+            ev["source"]["action"] = ir.digest({"contract": ref, "run": record["run_id"], "step": ev["source"]["step"],
+                                                "kind": kind, "utility": ev["source"]["utility"],
+                                                "inputs": ev["source"]["inputs"]})
         ev["provenance"]["contract_ref"] = ref
         new = evidence_digest(ev["kind"], claim, ev["source"], ev["provenance"])
         old_to_new[ev["digest"]] = new
@@ -167,6 +173,42 @@ def test_unsatisfied_record_never_verifies():
 
 def test_not_a_record():
     assert verify(_contract(["allow *"]), {"hello": 1}).failed == ["RECORD"]
+    assert verify(_contract(["allow *"]), ["not", "a", "record"]).failed == ["RECORD"]
+
+
+@pytest.mark.parametrize("mangle", [
+    lambda r: r["evidence"].__setitem__(0, "x"),
+    lambda r: r["evidence"][0].__setitem__("provenance", []),
+    lambda r: r["evidence"][-1]["claim"].__setitem__("response", "x"),
+    lambda r: r.__setitem__("approvals", ["x"]),
+    lambda r: r.__setitem__("plan", "x"),
+    lambda r: r["evidence"][0]["source"].__setitem__("utility", ["x"]),
+])
+def test_hostile_record_fails_closed_without_raising(mangle):
+    contract = _contract(["allow *"])
+    record = _run(contract)
+    mangle(record)
+    report = verify(contract, record)
+    assert not report.verified and report.lines()[-1] == "VERIFIED=NO"
+
+
+def test_observation_approval_binds_to_its_action():
+    """A read under approval needs an Approval for that exact observation, not just its utility."""
+    record = _run(_contract(["allow *"]))
+    gated = _contract(["require approval for read", "allow Ops.deploy.start"])
+    record = _reseal(record, gated)
+    ref = ir.contract_id_ref(gated)
+
+    def approval(action):
+        a = {"contract": ref, "action": action, "utility": "Ops.deploy.get", "decision": "approved",
+             "approver": "t", "reason": None, "ir_version": "0.1.0"}
+        return {**a, "digest": ir.digest(a)}
+
+    observed = [e["source"]["action"] for e in record["evidence"] if e["kind"] == "state_observation"]
+    record["approvals"] = [approval(a) for a in observed]
+    assert verify(gated, record).verified
+    record["approvals"] = [approval("sha256:" + "1" * 64) for _ in observed]
+    assert verify(gated, record).failed == ["AUTHORITY"]
 
 
 # --- CLI: prove --record, then verify with the network gone -----------------

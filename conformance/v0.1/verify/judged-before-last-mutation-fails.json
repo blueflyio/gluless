@@ -71,11 +71,7 @@
   },
   "description": "The check names the pre-mutation observation.",
   "expect": {
-    "failed": [
-      "COMPLETION",
-      "GOALS",
-      "EVIDENCE_POLICY"
-    ],
+    "failed": ["COMPLETION", "GOALS", "EVIDENCE_POLICY"],
     "verified": false
   },
   "name": "judged-before-last-mutation-fails",
@@ -90,53 +86,56 @@
     "evidence": [
       {
         "claim": {},
-        "digest": "sha256:2f1aa77950b26e55fafb8d453cf7746f23e75cc9148f75c909391273d199a0d0",
-        "id": "evidence:2f1aa77950b26e55",
+        "digest": "sha256:3fecd68cdf9a249127d131537366abd4f671976eb91764ef8bf1158e2e848bb0",
+        "id": "evidence:3fecd68cdf9a2491",
         "kind": "state_observation",
-        "observed_at": "2026-12-16T21:30:15Z",
+        "observed_at": "2026-12-19T19:59:13Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:e18e51117d1cc0d16e24d8816eb9a18c4b99165a8cdbce6ed0a5763880c6e874",
           "run": "r1"
         },
         "source": {
+          "action": "sha256:6bb924da9e6e635589774558fc129d27ce683ff03844b3fda36152100102231b",
+          "inputs": {},
+          "step": 0,
           "utility": "Ops.deploy.get"
         }
       },
       {
         "claim": {
-          "action": "sha256:714484bee65a94ff5b1de17cca77d8c18783deb21f6cfe79971b0af86ec06a76",
-          "inputs": {
-            "ref": "v1"
-          },
           "response": {
             "deploy": {
               "status": "done"
             }
           },
           "status_code": 200,
-          "step": 0,
           "utility": "Ops.deploy.start"
         },
-        "digest": "sha256:b4cf408c77c51c0011cf4814a3877a949fb6bdbe9485760be0a71977d981e129",
-        "id": "evidence:b4cf408c77c51c00",
+        "digest": "sha256:6fff82c8915c1fa23ec937068479a6b608a1cb1a22de3a7f69d0a810c19afecc",
+        "id": "evidence:6fff82c8915c1fa2",
         "kind": "mutation_action",
-        "observed_at": "2026-12-16T21:30:15Z",
+        "observed_at": "2026-12-19T19:59:13Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:e18e51117d1cc0d16e24d8816eb9a18c4b99165a8cdbce6ed0a5763880c6e874",
           "run": "r1"
         },
         "source": {
+          "action": "sha256:714484bee65a94ff5b1de17cca77d8c18783deb21f6cfe79971b0af86ec06a76",
+          "inputs": {
+            "ref": "v1"
+          },
+          "step": 0,
           "utility": "Ops.deploy.start"
         }
       },
       {
         "claim": {
-          "observation": "sha256:2f1aa77950b26e55fafb8d453cf7746f23e75cc9148f75c909391273d199a0d0",
+          "observation": "sha256:3fecd68cdf9a249127d131537366abd4f671976eb91764ef8bf1158e2e848bb0",
           "requirements": [],
           "response": {
-            "evidence": "sha256:2f1aa77950b26e55fafb8d453cf7746f23e75cc9148f75c909391273d199a0d0",
+            "evidence": "sha256:3fecd68cdf9a249127d131537366abd4f671976eb91764ef8bf1158e2e848bb0",
             "schema": {
               "valid": false
             },
@@ -144,10 +143,10 @@
             "utility": "Ops.deploy.get"
           }
         },
-        "digest": "sha256:1e90e80369339efb7ce5cca2e6ed608e414bc6903820fc80e384dd025da6c392",
-        "id": "evidence:1e90e80369339efb",
+        "digest": "sha256:f3c34bbbcf60cb6d88cea8fa52a732a2ac5063015fad8d9aed52b18b6bc7960a",
+        "id": "evidence:f3c34bbbcf60cb6d",
         "kind": "evidence_check",
-        "observed_at": "2026-12-16T21:30:15Z",
+        "observed_at": "2026-12-19T19:59:13Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:e18e51117d1cc0d16e24d8816eb9a18c4b99165a8cdbce6ed0a5763880c6e874",

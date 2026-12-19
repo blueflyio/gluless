@@ -77,9 +77,7 @@
   },
   "description": "Resealed under a contract that denies the mutation.",
   "expect": {
-    "failed": [
-      "AUTHORITY"
-    ],
+    "failed": ["AUTHORITY"],
     "verified": false
   },
   "name": "resealed-under-deny-is-unauthorized",
@@ -94,44 +92,47 @@
     "evidence": [
       {
         "claim": {},
-        "digest": "sha256:9b050e203b7218e019c5d535183f2d70495748e1e619074f0e4d42fa87337c62",
-        "id": "evidence:9b050e203b7218e0",
+        "digest": "sha256:3c7b795078f44bc8260a194ca3ac225679938e66468a908ed3095aec8cce2d23",
+        "id": "evidence:3c7b795078f44bc8",
         "kind": "state_observation",
-        "observed_at": "2026-12-16T21:30:15Z",
+        "observed_at": "2026-12-19T19:59:13Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:66b90a9aee51dd4bbe54500a192c8ac02b63667869c7a990fb84bf9d6fa3b84d",
           "run": "r1"
         },
         "source": {
+          "action": "sha256:19f7ccefb6179536aeeb4528c4f71ff2405606147be8788d53bc2ca7251f0388",
+          "inputs": {},
+          "step": 0,
           "utility": "Ops.deploy.get"
         }
       },
       {
         "claim": {
-          "action": "sha256:714484bee65a94ff5b1de17cca77d8c18783deb21f6cfe79971b0af86ec06a76",
-          "inputs": {
-            "ref": "v1"
-          },
           "response": {
             "deploy": {
               "status": "done"
             }
           },
           "status_code": 200,
-          "step": 0,
           "utility": "Ops.deploy.start"
         },
-        "digest": "sha256:fe26dd3896b715b5b095c2cda1910da616d5defb5e24c6be43563f8f96d75dfe",
-        "id": "evidence:fe26dd3896b715b5",
+        "digest": "sha256:58264258e3cd2c088303401358c0cf12706a50ab0aa3eb862c532de40cb0f3a9",
+        "id": "evidence:58264258e3cd2c08",
         "kind": "mutation_action",
-        "observed_at": "2026-12-16T21:30:15Z",
+        "observed_at": "2026-12-19T19:59:13Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:66b90a9aee51dd4bbe54500a192c8ac02b63667869c7a990fb84bf9d6fa3b84d",
           "run": "r1"
         },
         "source": {
+          "action": "sha256:ee4cfcbdbb8c397bdfb401ebe07f6001b8a4bef3d5e24398753159a2a90bcdfa",
+          "inputs": {
+            "ref": "v1"
+          },
+          "step": 0,
           "utility": "Ops.deploy.start"
         }
       },
@@ -141,25 +142,28 @@
             "status": "done"
           }
         },
-        "digest": "sha256:b6c36ea8c4b2ff118ec1483166ddc626d0be4d7342eb8f67a5964b5f64096312",
-        "id": "evidence:b6c36ea8c4b2ff11",
+        "digest": "sha256:14458d7c9ed220fb7dea67d3391eff7deea74e1ac036782f9335a90d83eb4add",
+        "id": "evidence:14458d7c9ed220fb",
         "kind": "state_observation",
-        "observed_at": "2026-12-16T21:30:15Z",
+        "observed_at": "2026-12-19T19:59:13Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:66b90a9aee51dd4bbe54500a192c8ac02b63667869c7a990fb84bf9d6fa3b84d",
           "run": "r1"
         },
         "source": {
+          "action": "sha256:e25d02a119f8e5e1d07604929b0240ddc0663270443016b1f309ef042213faae",
+          "inputs": {},
+          "step": 1,
           "utility": "Ops.deploy.get"
         }
       },
       {
         "claim": {
-          "observation": "sha256:b6c36ea8c4b2ff118ec1483166ddc626d0be4d7342eb8f67a5964b5f64096312",
+          "observation": "sha256:14458d7c9ed220fb7dea67d3391eff7deea74e1ac036782f9335a90d83eb4add",
           "requirements": [],
           "response": {
-            "evidence": "sha256:b6c36ea8c4b2ff118ec1483166ddc626d0be4d7342eb8f67a5964b5f64096312",
+            "evidence": "sha256:14458d7c9ed220fb7dea67d3391eff7deea74e1ac036782f9335a90d83eb4add",
             "schema": {
               "valid": false
             },
@@ -167,10 +171,10 @@
             "utility": "Ops.deploy.get"
           }
         },
-        "digest": "sha256:fb23b0b124f6bfa1234875d4115c52abf987f89218e7a8e62e6433bb8ad2a328",
-        "id": "evidence:fb23b0b124f6bfa1",
+        "digest": "sha256:c692afb1786a0714b3fb7b45c6392810bd9a3e53c4977eed43e5d24d63f0d998",
+        "id": "evidence:c692afb1786a0714",
         "kind": "evidence_check",
-        "observed_at": "2026-12-16T21:30:15Z",
+        "observed_at": "2026-12-19T19:59:13Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:66b90a9aee51dd4bbe54500a192c8ac02b63667869c7a990fb84bf9d6fa3b84d",

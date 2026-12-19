@@ -71,6 +71,62 @@ def _cases():
     r["evidence"][-1]["claim"]["response"]["status"] = 500
     yield "evidence-policy-rejudged", "A resealed response fact fails the assertion.", policy, _reseal(r, policy)
 
+    # Shape parity: Python and Go accept exactly the same records.
+    def approval_variant(edit):
+        r = _run(gated, approve=True)
+        a = r["approvals"][0]
+        edit(a)
+        a["digest"] = ir.digest({k: v for k, v in a.items() if k != "digest"})
+        return r
+
+    yield ("approval-missing-fields-is-not-an-approval", "Approval without reason and ir_version, digest resealed.",
+           gated, approval_variant(lambda a: [a.pop("reason"), a.pop("ir_version")]))
+    yield ("approval-extra-key-is-not-an-approval", "Approval with an undeclared key, digest resealed.",
+           gated, approval_variant(lambda a: a.__setitem__("note", "x")))
+    yield ("approval-empty-approver-is-well-formed", "An empty approver string is still a string.",
+           gated, approval_variant(lambda a: a.__setitem__("approver", "")))
+
+    r = _run(policy)
+    r["evidence"][-1]["claim"]["requirements"][0]["passed"] = 1
+    yield "requirement-passed-int-is-not-true", "Recorded passed: 1 where the runtime writes true.", policy, _reseal(r, policy)
+
+    r = _run(allow)
+    r["evidence"][0]["provenance"]["extra"] = 7
+    yield "provenance-non-string-is-malformed", "A provenance value that is not a string.", allow, r
+
+    r = _run(allow)
+    r["evidence"][0]["claim"]["deploy"] = {"size": "__HUGE__"}
+    yield "non-finite-number-is-malformed", "A claim number beyond float range (1e400).", allow, r
+
+    r = _run(allow)
+    r["evidence"][1] = "not evidence"
+    yield "evidence-item-not-object-fails-closed", "An evidence item that is a string.", allow, r
+
+    r = _run(allow)
+    r["evidence"][-1]["claim"]["response"] = "x"
+    yield "response-not-object-fails-closed", "evidence_check response facts that are a string.", allow, _reseal(r, allow)
+
+    r = _run(gated, approve=True)
+    r["approvals"] = ["x"]
+    yield "approval-not-object-fails-closed", "An approval that is a string.", gated, r
+
+    read_gated = _contract(["require approval for read", "allow Ops.deploy.start"])
+    ref = ir.contract_id_ref(read_gated)
+
+    def read_approval(action):
+        a = {"contract": ref, "action": action, "utility": "Ops.deploy.get", "decision": "approved",
+             "approver": "conformance", "reason": None, "ir_version": "0.1.0"}
+        return {**a, "digest": ir.digest(a)}
+
+    r = _reseal(_run(allow), read_gated)
+    observed = [e["source"]["action"] for e in r["evidence"] if e["kind"] == "state_observation"]
+    r["approvals"] = [read_approval(a) for a in observed]
+    yield "observation-approval-bound-to-action-verifies", "Each gated read carries its own Approval.", read_gated, r
+    r = copy.deepcopy(r)
+    r["approvals"] = [read_approval("sha256:" + "1" * 64) for _ in observed]
+    yield ("observation-approval-for-other-action-is-unauthorized", "Approvals naming the utility but another action.",
+           read_gated, r)
+
     r = _run(allow)
     r["status"] = "blocked"
     yield "unsatisfied-never-verifies", "Integrity holds; the run did not finish.", allow, r
@@ -81,16 +137,19 @@ def main() -> None:
     for old in OUT.glob("*.json"):
         old.unlink()
     for name, description, contract, record in _cases():
-        record = json.loads(json.dumps(copy.deepcopy(record)))
-        report = verify(contract, record)
         case = {
             "name": name,
             "description": description,
             "contract": contract.model_dump(mode="json"),
-            "record": record,
-            "expect": {"verified": report.verified, "failed": report.failed},
+            "record": copy.deepcopy(record),
+            "expect": {"verified": None, "failed": None},
         }
-        (OUT / f"{name}.json").write_text(json.dumps(case, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
+        # Raw JSON a Python dict cannot hold: a number literal beyond float range.
+        text = json.dumps(case, indent=2, sort_keys=True, ensure_ascii=False).replace('"__HUGE__"', "1e400")
+        report = verify(contract, json.loads(text)["record"])
+        text = text.replace('"verified": null', f'"verified": {json.dumps(report.verified)}').replace(
+            '"failed": null', f'"failed": {json.dumps(report.failed)}')
+        (OUT / f"{name}.json").write_text(text + "\n", encoding="utf-8")
         print(name, report.verified, report.failed)
 
 

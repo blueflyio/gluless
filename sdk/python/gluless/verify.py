@@ -5,20 +5,24 @@ later, with no network and no trust in the process that ran, check that claim
 against the exact contract it names. Every digest is re-derived from content in
 the one IR canonical form (gluless.ir); every judgement is made again from the
 recorded observation with the same goal language and Limit evaluator the
-runtime uses. Nothing here opens a socket.
+runtime uses. Nothing here opens a socket. Malformed input fails a check; it
+never raises.
 
 Checks, in order (each one names what it re-derives):
 
     RECORD            the record is a run record (RunStore snapshot or Result)
     CONTRACT_DIGEST   '<id>@sha256:<hex>' of the given contract == record's
     CONTRACT_VALID    the contract passes static validation (SACT)
-    EVIDENCE          every evidence digest/id recomputes; provenance names this
-                      run, contract and contract ref
-    AUTHORITY         every invocation the evidence shows was permitted by the
-                      contract's Limits; approval-gated ones carry an approved
-                      Approval bound to this contract (and, for mutations, to
-                      the re-derived action digest), each Approval's digest
-                      recomputes and is used once
+    EVIDENCE          every evidence item is well formed (strings where strings
+                      are due, finite numbers) and its digest/id recompute;
+                      provenance names this run, contract and contract ref
+    AUTHORITY         every invocation the evidence shows (one per
+                      state_observation / mutation_action) is a utility of the
+                      contract with the matching type; its recorded action
+                      digest re-derives from its step and inputs; it was `allow`
+                      under the Limits, or `approval_required` with an unused,
+                      approved, well-formed Approval whose digest recomputes and
+                      which names this contract, this utility and that action
     BUDGET            calls and spend re-counted from the evidence stay within
                       declared ceilings; wall time as recorded
     PLAN              every planning record's digest recomputes
@@ -32,20 +36,25 @@ Checks, in order (each one names what it re-derives):
 What remains trusted: that the observation claim is what the capability
 returned. Digests make a record tamper-evident against its contract, not
 signed; signing belongs to an external store.
+
+The Go runtime's Verify applies the same rules; conformance/v0.1/verify holds
+both to the same verdicts.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from gluless import goals, ir, validate
 from gluless.evidence import evidence_digest
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitEvaluator
-from gluless.models import Approval, Contract, UtilityType
+from gluless.models import IR_VERSION, Contract, UtilityType
 
 #: Evidence kinds that stand for one invocation each.
 _INVOCATION_KINDS = {"state_observation": "observation", "mutation_action": "mutation"}
+_APPROVAL_KEYS = {"contract", "action", "utility", "decision", "approver", "reason", "ir_version"}
 
 
 @dataclass
@@ -73,54 +82,109 @@ class Report:
         return out
 
 
-def _run_id(record: Dict[str, Any]) -> Optional[str]:
-    return record.get("run_id") or record.get("run")
+def _d(v: Any) -> Dict[str, Any]:
+    return v if isinstance(v, dict) else {}
 
 
-def _budget_used(record: Dict[str, Any], dim: str) -> Optional[int]:
+def _finite(v: Any) -> bool:
+    """JSON values only, numbers finite (a literal such as 1e400 is not)."""
+    if isinstance(v, bool) or v is None or isinstance(v, (str, int)):
+        return True
+    if isinstance(v, float):
+        return math.isfinite(v)
+    if isinstance(v, list):
+        return all(_finite(x) for x in v)
+    if isinstance(v, dict):
+        return all(isinstance(k, str) and _finite(x) for k, x in v.items())
+    return False
+
+
+def _well_formed(ev: Any) -> bool:
+    if not isinstance(ev, dict):
+        return False
+    prov = ev.get("provenance")
+    return (
+        isinstance(ev.get("kind"), str)
+        and isinstance(ev.get("claim"), dict)
+        and isinstance(ev.get("source"), dict)
+        and isinstance(prov, dict)
+        and all(isinstance(v, str) for v in prov.values())
+        and isinstance(ev.get("digest"), str)
+        and isinstance(ev.get("id"), str)
+        and _finite(ev["claim"])
+        and _finite(ev["source"])
+    )
+
+
+def _approval_ok(a: Any) -> bool:
+    """Exactly the Approval IR keys plus its digest, each of its declared type."""
+    if not isinstance(a, dict) or set(a) != _APPROVAL_KEYS | {"digest"}:
+        return False
+    return (
+        all(isinstance(a[k], str) for k in ("contract", "action", "utility", "approver", "digest"))
+        and a["decision"] in ("approved", "denied")
+        and (a["reason"] is None or isinstance(a["reason"], str))
+        and a["ir_version"] == IR_VERSION
+    )
+
+
+def _budget_used(record: Dict[str, Any], dim: str) -> Any:
     """Recorded use: a RunStore snapshot keeps {calls, spend, elapsed_ms}; a
     Result keeps {dim: {limit, used}}."""
-    budget = record.get("budget") or {}
+    budget = _d(record.get("budget"))
     if isinstance(budget.get(dim), dict):
         return budget[dim].get("used")
-    key = "elapsed_ms" if dim == "wall_time_ms" else dim
-    return budget.get(key)
+    return budget.get("elapsed_ms" if dim == "wall_time_ms" else dim)
 
 
-def verify(contract: Contract, record: Dict[str, Any]) -> Report:
+def verify(contract: Contract, record: Any) -> Report:
     report = Report()
+    try:
+        _verify(contract, record, report)
+    except Exception as e:  # noqa: BLE001 - a verifier fails closed, it never raises
+        report.checks.append(Check("RECORD", False, f"verifier could not read the record: {e.__class__.__name__}"))
+    return report
+
+
+def _verify(contract: Contract, record: Any, report: Report) -> None:
     add = lambda name, ok, detail="": report.checks.append(Check(name, bool(ok), detail))  # noqa: E731
 
-    run = _run_id(record)
-    evidence = record.get("evidence")
-    if not isinstance(record, dict) or not run or not isinstance(evidence, list):
+    if not isinstance(record, dict):
+        add("RECORD", False, "not a run record: not a JSON object")
+        return
+    run = record.get("run_id") if isinstance(record.get("run_id"), str) and record.get("run_id") else record.get("run")
+    raw = record.get("evidence")
+    if not isinstance(run, str) or not run or not isinstance(raw, list):
         add("RECORD", False, "not a run record: needs run_id (or run), contract_ref and an evidence list")
-        return report
-    add("RECORD", True, f"run={run} status={record.get('status')} evidence={len(evidence)}")
+        return
+    add("RECORD", True, f"run={run} status={record.get('status')} evidence={len(raw)}")
 
     ref = ir.contract_id_ref(contract)
-    add("CONTRACT_DIGEST", record.get("contract_ref") == ref, f"contract={ref}" if record.get("contract_ref") == ref
-        else f"record names {record.get('contract_ref')}, contract is {ref}")
+    named = record.get("contract_ref")
+    add("CONTRACT_DIGEST", named == ref, f"contract={ref}" if named == ref else f"record names {named}, contract is {ref}")
 
     violations = validate.validate(contract)
     add("CONTRACT_VALID", not violations, "; ".join(f"{v.code}: {v.message}" for v in violations))
 
-    # EVIDENCE: integrity and binding of every item.
+    # EVIDENCE: shape, integrity and binding of every item. A malformed item is
+    # kept in place (so positions still count) as an empty, kindless item.
     bad: List[str] = []
+    evidence: List[Dict[str, Any]] = []
     by_digest: Dict[str, int] = {}
-    for i, ev in enumerate(evidence):
-        try:
-            digest = evidence_digest(ev["kind"], ev["claim"], ev["source"], ev["provenance"])
-        except (KeyError, TypeError):
+    for i, ev in enumerate(raw):
+        if not _well_formed(ev):
             bad.append(f"#{i} malformed")
+            evidence.append({})
             continue
+        evidence.append(ev)
+        digest = evidence_digest(ev["kind"], ev["claim"], ev["source"], ev["provenance"])
         prov = ev["provenance"]
-        if ev.get("digest") != digest:
-            bad.append(f"#{i} digest {ev.get('digest')} != {digest}")
-        elif ev.get("id") != f"evidence:{digest.split(':', 1)[1][:16]}":
-            bad.append(f"#{i} id {ev.get('id')} does not match its digest")
+        if ev["digest"] != digest:
+            bad.append(f"#{i} digest {ev['digest']} != {digest}")
+        elif ev["id"] != f"evidence:{digest.split(':', 1)[1][:16]}":
+            bad.append(f"#{i} id {ev['id']} does not match its digest")
         if prov.get("run") != run or prov.get("contract") != contract.id or prov.get("contract_ref") != ref:
-            bad.append(f"#{i} provenance {prov} is not run={run} contract={ref}")
+            bad.append(f"#{i} provenance is not run={run} contract={ref}")
         by_digest[digest] = i
     add("EVIDENCE", not bad, "; ".join(bad) if bad else f"{len(evidence)} digests recompute")
 
@@ -128,97 +192,96 @@ def verify(contract: Contract, record: Dict[str, Any]) -> Report:
     utilities = {u.id: u for u in contract.utilities}
     evaluator = LimitEvaluator(contract)
     approvals: List[Dict[str, Any]] = []
-    for a in record.get("approvals") or []:
-        body = {k: v for k, v in a.items() if k != "digest"}
-        try:
-            model = Approval.model_validate(body)
-        except ValueError:
-            bad_a = f"approval {a.get('digest')} is not an Approval"
-            add("AUTHORITY", False, bad_a)
-            break
-        if ir.digest(model) != a.get("digest"):
-            add("AUTHORITY", False, f"approval digest {a.get('digest')} does not recompute")
-            break
-        if model.contract == ref and model.decision.value == "approved":
+    problems: List[str] = []
+    listed = record.get("approvals") if record.get("approvals") is not None else []
+    if not isinstance(listed, list):
+        problems.append("approvals is not a list")
+        listed = []
+    for j, a in enumerate(listed):
+        if not _approval_ok(a):
+            problems.append(f"approval #{j} is not an Approval")
+        elif ir.digest({k: v for k, v in a.items() if k != "digest"}) != a["digest"]:
+            problems.append(f"approval #{j} digest does not recompute")
+        elif a["contract"] == ref and a["decision"] == "approved":
             approvals.append(a)
-    else:
-        problems: List[str] = []
-        unused = list(approvals)
-        for i, ev in enumerate(evidence):
-            kind = _INVOCATION_KINDS.get(ev.get("kind"))
-            if kind is None:
-                continue
-            uid = (ev.get("source") or {}).get("utility")
-            utility = utilities.get(uid)
-            if utility is None:
-                problems.append(f"#{i} {uid} is not a utility of this contract")
-                continue
-            if (kind == "mutation") != (utility.type == UtilityType.MUTATION):
-                problems.append(f"#{i} {uid} ({utility.type.value}) recorded as {kind}")
-                continue
-            effect = evaluator.evaluate(utility).effect
-            if effect == EFFECT_ALLOW:
-                continue
-            if effect != EFFECT_APPROVAL:
-                problems.append(f"#{i} {uid} is {effect} under the Limits")
-                continue
-            match = None
-            if kind == "mutation":
-                claim = ev.get("claim") or {}
-                action = ir.digest({"contract": ref, "run": run, "step": claim.get("step"), "kind": "mutation",
-                                    "utility": uid, "inputs": claim.get("inputs", {})})
-                if claim.get("action") != action:
-                    problems.append(f"#{i} {uid} action digest does not recompute")
-                    continue
-                match = next((a for a in unused if a["action"] == action and a["utility"] == uid), None)
-            else:
-                match = next((a for a in unused if a["utility"] == uid), None)
-            if match is None:
-                problems.append(f"#{i} {uid} requires approval and no unused approved Approval binds to it")
-                continue
-            unused.remove(match)
-        add("AUTHORITY", not problems, "; ".join(problems) if problems else
-            f"{sum(1 for e in evidence if e.get('kind') in _INVOCATION_KINDS)} invocations permitted, "
-            f"{len(approvals) - len(unused)} by approval")
+    unused = list(approvals)
+    invocations = 0
+    for i, ev in enumerate(evidence):
+        kind = _INVOCATION_KINDS.get(ev.get("kind"))
+        if kind is None:
+            continue
+        invocations += 1
+        source = ev["source"]
+        uid = source.get("utility")
+        utility = utilities.get(uid) if isinstance(uid, str) else None
+        if utility is None:
+            problems.append(f"#{i} {uid} is not a utility of this contract")
+            continue
+        if (kind == "mutation") != (utility.type == UtilityType.MUTATION):
+            problems.append(f"#{i} {uid} ({utility.type.value}) recorded as {kind}")
+            continue
+        action = ir.digest({"contract": ref, "run": run, "step": source.get("step"), "kind": kind,
+                            "utility": uid, "inputs": source.get("inputs", {})})
+        if source.get("action") != action:
+            problems.append(f"#{i} {uid} action digest does not recompute from its step and inputs")
+            continue
+        effect = evaluator.evaluate(utility).effect
+        if effect == EFFECT_ALLOW:
+            continue
+        if effect != EFFECT_APPROVAL:
+            problems.append(f"#{i} {uid} is {effect} under the Limits")
+            continue
+        match = next((a for a in unused if a["action"] == action and a["utility"] == uid), None)
+        if match is None:
+            problems.append(f"#{i} {uid} requires approval and no unused approved Approval binds to its action")
+            continue
+        unused.remove(match)
+    add("AUTHORITY", not problems, "; ".join(problems) if problems else
+        f"{invocations} invocations permitted, {len(approvals) - len(unused)} by approval")
 
     # BUDGET: re-counted from the evidence, not taken from the record's own report.
     ceilings = LimitEvaluator.budgets(contract)
-    invoked = [(e.get("source") or {}).get("utility") for e in evidence if e.get("kind") in _INVOCATION_KINDS]
+    invoked = [e["source"].get("utility") for e in evidence if e.get("kind") in _INVOCATION_KINDS]
     over: List[str] = []
     if "calls" in ceilings and len(invoked) > ceilings["calls"]:
         over.append(f"calls {len(invoked)} > {ceilings['calls']}")
     if "spend" in ceilings:
-        spend = sum((utilities[u].cost or 0) for u in invoked if u in utilities)
+        spend = sum((utilities[u].cost or 0) for u in invoked if isinstance(u, str) and u in utilities)
         if spend > ceilings["spend"]:
             over.append(f"spend {spend} > {ceilings['spend']}")
     if "wall_time_ms" in ceilings:
         used = _budget_used(record, "wall_time_ms")
-        if used is None or used > ceilings["wall_time_ms"]:
+        if isinstance(used, bool) or not isinstance(used, (int, float)) or used > ceilings["wall_time_ms"]:
             over.append(f"wall_time_ms {used} > {ceilings['wall_time_ms']}")
     add("BUDGET", not over, "; ".join(over) if over else f"ceilings={ceilings or 'none'}")
 
     # PLAN: planning decisions are declared nondeterminism; each is digest-bound.
-    plan_bad = []
-    for i, p in enumerate(record.get("plan") or []):
-        body = {k: v for k, v in p.items() if k != "digest"}
-        if ir.digest({"contract": ref, "run": run, **body}) != p.get("digest"):
-            plan_bad.append(f"#{i} step {p.get('step')}")
+    plans = record.get("plan") if record.get("plan") is not None else []
+    plan_bad: List[str] = []
+    if not isinstance(plans, list):
+        plan_bad.append("plan is not a list")
+        plans = []
+    for i, p in enumerate(plans):
+        body = {k: v for k, v in _d(p).items() if k != "digest"}
+        if not isinstance(p, dict) or not _finite(p) or ir.digest({**body, "contract": ref, "run": run}) != p.get("digest"):
+            plan_bad.append(f"#{i}")
     add("PLAN", not plan_bad, ("digest does not recompute: " + ", ".join(plan_bad)) if plan_bad
-        else f"{len(record.get('plan') or [])} decisions")
+        else f"{len(plans)} decisions")
 
     # COMPLETION: the last word is an evidence_check over a fresh observation.
-    final = evidence[-1] if evidence else None
-    observation = None
-    if final is None or final.get("kind") != "evidence_check":
+    final = evidence[-1] if evidence else {}
+    observation: Optional[Dict[str, Any]] = None
+    claim = _d(final.get("claim"))
+    response = claim.get("response")
+    if final.get("kind") != "evidence_check":
         add("COMPLETION", False, "record does not end with an evidence_check")
     else:
-        claim = final.get("claim") or {}
-        idx = by_digest.get(claim.get("observation"))
+        idx = by_digest.get(claim.get("observation")) if isinstance(claim.get("observation"), str) else None
         if idx is None or evidence[idx].get("kind") != "state_observation":
             add("COMPLETION", False, f"evidence_check names observation {claim.get('observation')}, not in the record")
         elif any(e.get("kind") == "mutation_action" for e in evidence[idx + 1:]):
             add("COMPLETION", False, "goals were judged on state observed before the last mutation")
-        elif (claim.get("response") or {}).get("evidence") != claim.get("observation"):
+        elif not isinstance(response, dict) or response.get("evidence") != claim.get("observation"):
             add("COMPLETION", False, "response facts are not those of the named observation")
         else:
             observation = evidence[idx]
@@ -240,7 +303,7 @@ def verify(contract: Contract, record: Dict[str, Any]) -> Report:
         add("GOALS", not unmet, f"unmet: {', '.join(unmet)}" if unmet else f"{len(contract.goals)} goals hold")
 
         context = dict(state)
-        context["response"] = final["claim"].get("response") or {}
+        context["response"] = response
         policy = contract.evidence_policy
         required = set(policy.required) if policy.required is not None else None
         expected = []
@@ -252,13 +315,12 @@ def verify(contract: Contract, record: Dict[str, Any]) -> Report:
             except goals.GoalSyntaxError:
                 passed = False
             expected.append({"id": req.id, "assertion": req.assertion, "passed": passed})
-        recorded = final["claim"].get("requirements")
         failing = [c["id"] for c in expected if not c["passed"]]
-        if recorded != expected:
+        # Compare canonical forms: `1` is not `true` in the record.
+        if ir.canonical_json({"r": claim.get("requirements")}) != ir.canonical_json({"r": expected}):
             add("EVIDENCE_POLICY", False, "recorded requirement results differ from re-evaluation")
         else:
             add("EVIDENCE_POLICY", not failing, f"unmet: {', '.join(failing)}" if failing
                 else f"{len(expected)} requirements hold")
 
     add("STATUS", record.get("status") == "satisfied", f"status={record.get('status')}")
-    return report
