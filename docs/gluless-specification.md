@@ -221,8 +221,15 @@ insignificant whitespace, UTF-8, non-ASCII kept. An evidence `id` is
 covered. The `source` of a `state_observation` or `mutation_action` carries
 the invocation's `step`, `inputs` and `action` (the digest an approval binds
 to); an `evidence_check` claim carries the `observation` it judged and the
-`response` facts its assertions read. Records persisted before this form
-(before `gluless verify`) still resume but do not verify. With
+`response` facts its assertions read. Every evidence item's `provenance`
+carries `evidence_format: "2"`, covered by its digest: the version of this
+digest rule. Records persisted before it (before `gluless verify`) carry no
+marker; `verify` fails them at EVIDENCE and `resume` refuses them with
+`ApprovalBindingError` before any I/O (re-run the contract), so an old record
+is refused, never misread or mixed with format-2 items. Numbers in records
+compare as JSON parses them: integer literals exactly, at any size, never
+rounded through float64 (so `9007199254740993 != 9007199254740992` in every
+runtime). With
 these, a run record can be re-judged offline by `gluless verify` (checks listed
 in `conformance/v0.1/README.md`). Digests make a record tamper-evident against
 its contract, not signed: that the observation is what the capability returned

@@ -15,6 +15,13 @@ class Evidence:
     digest: str
     provenance: Dict[str, str]
 
+# Version of the evidence digest rule, carried in every item's provenance and
+# covered by its digest. Format 2 = `evidence_digest` below (IR canonical form,
+# "sha256:" prefix, invocation fields in source). Records written before it carry
+# no marker; verify and resume refuse them instead of misreading their digests.
+EVIDENCE_FORMAT = "2"
+
+
 def evidence_digest(kind: str, claim: Dict[str, Any], source: Dict[str, Any], provenance: Dict[str, Any]) -> str:
     """'sha256:<hex>' over the IR canonical form (gluless.ir) of the four
     content fields. `observed_at` is not covered: it is when, not what. One
@@ -50,7 +57,8 @@ class EvidenceBuilder:
             source.update(invocation)
         provenance = {
             "run": run_id,
-            "contract": contract_id
+            "contract": contract_id,
+            "evidence_format": EVIDENCE_FORMAT,
         }
         if contract_ref:
             # Content-bound: the digest covers the exact contract (id@sha256) the run executed.

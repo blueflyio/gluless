@@ -19,12 +19,17 @@ type Evidence struct {
 	Provenance map[string]string `json:"provenance"`
 }
 
+// EvidenceFormat versions the evidence digest rule. It is carried in every
+// item's provenance and covered by its digest; records without it (written
+// before format 2) are refused by Verify and Resume, never misread.
+const EvidenceFormat = "2"
+
 func buildEvidence(kind string, claim map[string]any, utility, runID, contractID, contractRef string, invocation map[string]any) Evidence {
 	source := map[string]any{"utility": utility}
 	for k, v := range invocation {
 		source[k] = v
 	}
-	prov := map[string]string{"run": runID, "contract": contractID}
+	prov := map[string]string{"run": runID, "contract": contractID, "evidence_format": EvidenceFormat}
 	if contractRef != "" {
 		prov["contract_ref"] = contractRef
 	}

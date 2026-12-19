@@ -120,7 +120,7 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | Goal language, response validation, evidence policy | Done |
 | CLI `gluless prove` and pack check, run through the runtime | Done |
 | Offline proof check `gluless verify` (Python and Go `Verify`) | Done: re-derives a run's verdict from its record and the contract, no network |
-| Conformance suite v0.1 (22 SACT, 27 DACT, 25 VERIFY) | Done |
+| Conformance suite v0.1 (22 SACT, 27 DACT, 27 VERIFY) | Done |
 | Second runtime (Go, `sdk/go`) passing conformance v0.1 | Done (OpenAPI; refuses MCP and A2A before any call) |
 | Production run in Factory via `gluless-prove` (G2) | Waiting on the Factory deploy |
 

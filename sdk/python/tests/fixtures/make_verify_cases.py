@@ -127,6 +127,22 @@ def _cases():
     yield ("observation-approval-for-other-action-is-unauthorized", "Approvals naming the utility but another action.",
            read_gated, r)
 
+    # Evidence format gate: a record without the format marker (written before
+    # format 2) is refused, never misread, even when every digest recomputes.
+    r = _run(allow)
+    for ev in r["evidence"]:
+        del ev["provenance"]["evidence_format"]
+    yield "unversioned-evidence-fails-evidence", "Every item lacks evidence_format; digests resealed.", allow, _reseal(r, allow)
+
+    # Integers compare exactly, as Python's json.loads holds them: never via float64.
+    big = 9007199254740993  # 2**53 + 1: float64 would round it to 2**53
+    above = _contract(["allow *"], goals=(f"deploy.status > {big - 1}",))
+    yield "integer-above-2-53-goal-verifies", "2**53+1 > 2**53 holds exactly.", above, _run(above, done=big)
+    equal = _contract(["allow *"], goals=(f"deploy.status == {big - 1}",))
+    r = _run(equal, done=big - 1)
+    r["evidence"][-2]["claim"]["deploy"]["status"] = big
+    yield "integer-above-2-53-goal-is-exact", "2**53+1 resealed where the goal wants 2**53.", equal, _reseal(r, equal)
+
     r = _run(allow)
     r["status"] = "blocked"
     yield "unsatisfied-never-verifies", "Integrity holds; the run did not finish.", allow, r

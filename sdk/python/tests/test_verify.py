@@ -14,7 +14,7 @@ import pytest
 
 from gluless import ir
 from gluless.cli import EX_CONFIG, main
-from gluless.evidence import evidence_digest
+from gluless.evidence import EVIDENCE_FORMAT, evidence_digest
 from gluless.models import Approval, ApprovalDecision, Contract
 from gluless.runstore import MemoryRunStore
 from gluless.runtime import GluLessRuntime
@@ -259,3 +259,18 @@ def test_cli_verify_missing_file(tmp_path, missing):
     args = {"contract": str(present), "record": str(present)}
     args[missing] = str(tmp_path / "nope.json")
     assert main(["verify", "--contract", args["contract"], "--record", args["record"]]) == EX_CONFIG
+
+
+def test_every_evidence_item_carries_the_format():
+    record = _run(_contract(["allow *"]))
+    assert {ev["provenance"]["evidence_format"] for ev in record["evidence"]} == {EVIDENCE_FORMAT}
+
+
+def test_unversioned_evidence_is_refused_even_when_resealed():
+    contract = _contract(["allow *"])
+    record = _run(contract)
+    for ev in record["evidence"]:
+        del ev["provenance"]["evidence_format"]
+    report = verify(contract, _reseal(record, contract))
+    assert report.failed == ["EVIDENCE"], report.lines()
+

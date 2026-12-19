@@ -104,7 +104,7 @@ is verified only when all pass:
 | `RECORD` | The input is a run record |
 | `CONTRACT_DIGEST` | `<id>@sha256:<hex>` of the given contract equals the record's `contract_ref` |
 | `CONTRACT_VALID` | The contract has no SACT violation |
-| `EVIDENCE` | Each item is well formed (`kind`, `digest`, `id` strings; `claim`, `source` objects with finite numbers only; `provenance` an object of strings) and its `digest` (IR canonical form over kind, claim, source, provenance) and `id` recompute; provenance names this run and contract ref |
+| `EVIDENCE` | Each item is well formed (`kind`, `digest`, `id` strings; `claim`, `source` objects with finite numbers only; `provenance` an object of strings) and its `digest` (IR canonical form over kind, claim, source, provenance) and `id` recompute; provenance names this run and contract ref and carries `evidence_format` `"2"` |
 | `AUTHORITY` | Every invoked utility (one per `state_observation` / `mutation_action`) is in the contract with the matching type; its `source.action` equals the action digest re-derived from `source.step` and `source.inputs`; it is `allow` under the Limits, or `approval_required` with an unused, approved Approval that names this contract, this utility and that action. An Approval counts only with exactly its IR keys plus `digest`, each of its declared type, and a digest that recomputes |
 | `BUDGET` | `calls` and `spend` re-counted from the evidence within their ceilings; `wall_time_ms` as recorded |
 | `PLAN` | Each planning record's digest |

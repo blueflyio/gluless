@@ -2,7 +2,6 @@ package gluless
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -36,7 +35,7 @@ const (
 
 type literal struct {
 	kind string // "number" | "string" | "bool" | "null"
-	num  float64
+	num  pyNum
 	str  string
 	b    bool
 }
@@ -146,7 +145,7 @@ func (p *goalParser) path() ([]string, error) {
 	}
 }
 
-func (p *goalParser) number() (float64, bool) {
+func (p *goalParser) number() (pyNum, bool) {
 	start, i := p.pos, p.pos
 	if i < len(p.s) && (p.s[i] == '+' || p.s[i] == '-') {
 		i++
@@ -171,7 +170,7 @@ func (p *goalParser) number() (float64, bool) {
 		}
 	}
 	if intDigits == 0 && !frac {
-		return 0, false
+		return pyNum{}, false
 	}
 	if i < len(p.s) && (p.s[i] == 'e' || p.s[i] == 'E') {
 		save := i
@@ -183,12 +182,12 @@ func (p *goalParser) number() (float64, bool) {
 			i = save
 		}
 	}
-	f, err := strconv.ParseFloat(p.s[start:i], 64)
-	if err != nil {
-		return 0, false
+	n, ok := parsePyNum(p.s[start:i])
+	if !ok {
+		return pyNum{}, false
 	}
 	p.pos = i
-	return f, true
+	return n, true
 }
 
 func (p *goalParser) literal() (literal, error) {
@@ -227,8 +226,8 @@ func (p *goalParser) literal() (literal, error) {
 		p.pos = end
 		return literal{kind: "string", str: s}, nil
 	}
-	if f, ok := p.number(); ok {
-		return literal{kind: "number", num: f}, nil
+	if n, ok := p.number(); ok {
+		return literal{kind: "number", num: n}, nil
 	}
 	return literal{}, p.errorf()
 }
@@ -366,8 +365,8 @@ func litEqual(v any, l literal) bool {
 		b, ok := v.(bool)
 		return ok && b == l.b
 	case "number":
-		n, ok := toNumber(v)
-		return ok && n == l.num
+		n, ok := toPyNum(v)
+		return ok && pyEqual(n, l.num)
 	}
 	s, ok := v.(string)
 	return ok && s == l.str
@@ -405,19 +404,23 @@ func holds(pr *pred, state any) bool {
 	case "!=":
 		return !litEqual(v, pr.lit)
 	}
-	n, ok := toNumber(v)
+	n, ok := toPyNum(v)
 	if !ok || pr.lit.kind != "number" {
+		return false
+	}
+	c, ordered := pyCompare(n, pr.lit.num)
+	if !ordered {
 		return false
 	}
 	switch pr.op {
 	case "<":
-		return n < pr.lit.num
+		return c < 0
 	case "<=":
-		return n <= pr.lit.num
+		return c <= 0
 	case ">":
-		return n > pr.lit.num
+		return c > 0
 	}
-	return n >= pr.lit.num
+	return c >= 0
 }
 
 // EvaluateGoal is true only when every predicate holds.

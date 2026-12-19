@@ -33,7 +33,7 @@ from gluless import goals, ir, validate
 from gluless import responses as response_validation
 from gluless.bindings import UtilityResolver
 from gluless.budgets import BudgetAccount, BudgetExceededError
-from gluless.evidence import Evidence, EvidenceBuilder
+from gluless.evidence import EVIDENCE_FORMAT, Evidence, EvidenceBuilder
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitDecision, LimitEvaluator
 from gluless.models import Approval, ApprovalDecision, Contract, Goal, Utility, UtilityType
 from gluless.planner import FirstPlanner, Planner, PlannerError, PlanView, build_menu
@@ -317,6 +317,11 @@ class GluLessRuntime:
         if approval.action != pending["action"]:
             raise ApprovalBindingError("approval is bound to another action")
 
+        formats = sorted({str((e.get("provenance") or {}).get("evidence_format")) for e in state.get("evidence") or []})
+        if any(f != EVIDENCE_FORMAT for f in formats):
+            raise ApprovalBindingError(
+                f"run '{self.run_id}' was recorded in evidence format {', '.join(formats)}; this runtime writes "
+                f"format {EVIDENCE_FORMAT} and will not mix them in one record. Re-run the contract.")
         self._restore(state)
         self.approvals.append({**approval.model_dump(mode="json"), "digest": ir.digest(approval)})
         step = int(state["step"])
