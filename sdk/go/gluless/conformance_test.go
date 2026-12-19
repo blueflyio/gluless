@@ -118,7 +118,7 @@ func (s *scriptedServer) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		body = s.world
 	}
 	status := 200
-	if n, ok := toNumber(route["status"]); ok {
+	if n, ok := toInt64(route["status"]); ok {
 		status = int(n)
 	}
 	w.Header().Set("Content-Type", "application/json")

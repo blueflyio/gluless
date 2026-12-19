@@ -72,7 +72,7 @@ func (b *budgetAccount) check(u *Utility) error {
 		if u.Cost == nil {
 			return &BudgetExceededError{fmt.Sprintf("%s declares no cost; refused under a spend budget", u.ID)}
 		}
-		if b.spend+*u.Cost > c {
+		if *u.Cost > c-b.spend { // no overflow: 0 <= b.spend <= c
 			return &BudgetExceededError{fmt.Sprintf("Budget exhausted: spend %d+%d > %d; %s not invoked", b.spend, *u.Cost, c, u.ID)}
 		}
 	}
@@ -82,7 +82,7 @@ func (b *budgetAccount) check(u *Utility) error {
 func (b *budgetAccount) charge(u *Utility) {
 	b.calls++
 	if u.Cost != nil {
-		b.spend += *u.Cost
+		b.spend = addSat(b.spend, *u.Cost)
 	}
 }
 
@@ -107,11 +107,8 @@ func (b *budgetAccount) state() map[string]any {
 
 func (b *budgetAccount) restore(state map[string]any) {
 	get := func(k string) int64 {
-		n, ok := toNumber(state[k])
-		if !ok {
-			return 0
-		}
-		return int64(n)
+		n, _ := toInt64(state[k])
+		return n
 	}
 	b.calls, b.spend, b.elapsedMs = get("calls"), get("spend"), get("elapsed_ms")
 }

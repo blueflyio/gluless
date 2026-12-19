@@ -158,3 +158,18 @@ def test_file_store_survives_a_new_process(case, contract, tmp_path):
 def test_file_store_rejects_unsafe_run_ids(tmp_path):
     with pytest.raises(ValueError):
         FileRunStore(str(tmp_path)).save("../escape", {})
+
+
+def test_snapshot_without_evidence_format_is_refused_before_io(case, contract):
+    """Version gate: a run recorded before evidence format 2 never resumes into a mixed record."""
+    store = MemoryRunStore()
+    with ScriptedServer(case["world"], case["routes"]) as server:
+        pending = _stop(contract, server, store).pending_approval
+        state = store.load("r1")
+        for ev in state["evidence"]:
+            del ev["provenance"]["evidence_format"]
+        store.save("r1", state)
+        with pytest.raises(ApprovalBindingError, match="evidence format None"):
+            GluLessRuntime(contract, run_id="r1").resume(_approval(pending), store, server_url=server.url)
+        assert server.calls == ["GET /service"]
+        assert store.load("r1")["status"] == "waiting_for_approval"

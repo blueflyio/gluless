@@ -104,13 +104,14 @@
     "evidence": [
       {
         "claim": {},
-        "digest": "sha256:c4634d8ca02dddf9d4a1c7f0533fe33a9e3f3f049eb65bacd75065b468b68db6",
-        "id": "evidence:c4634d8ca02dddf9",
+        "digest": "sha256:7d67d45b7ce548e8eed9831570d0d8575cdbb0aff622ccb7dc752c311684490e",
+        "id": "evidence:7d67d45b7ce548e8",
         "kind": "state_observation",
-        "observed_at": "2026-12-19T20:02:16Z",
+        "observed_at": "2026-12-19T20:54:02Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:ce0028be20bc7461f44e12af1a9ccdc8e257b14ccb84557540e20ebd407526ab",
+          "evidence_format": "3",
           "prev": "sha256:c7eafa1208bdefb08359ec0aa1fa9f6dbd64898e07149a7725570eb88cc0e568",
           "run": "r1"
         },
@@ -133,14 +134,15 @@
           "reason": null,
           "utility": "Ops.deploy.start"
         },
-        "digest": "sha256:1e4d6f747256cec6e6ff8ee823fb9f697b077c3b54ed9f92b7606fc5158ca670",
-        "id": "evidence:1e4d6f747256cec6",
+        "digest": "sha256:d3d7a528a888257a70152dd65ac0b0a6631ac11daa330a219f247b6d05207c53",
+        "id": "evidence:d3d7a528a888257a",
         "kind": "approval",
-        "observed_at": "2026-12-19T20:02:16Z",
+        "observed_at": "2026-12-19T20:54:02Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:ce0028be20bc7461f44e12af1a9ccdc8e257b14ccb84557540e20ebd407526ab",
-          "prev": "sha256:c4634d8ca02dddf9d4a1c7f0533fe33a9e3f3f049eb65bacd75065b468b68db6",
+          "evidence_format": "3",
+          "prev": "sha256:7d67d45b7ce548e8eed9831570d0d8575cdbb0aff622ccb7dc752c311684490e",
           "run": "r1"
         },
         "source": {
@@ -149,14 +151,15 @@
       },
       {
         "claim": {},
-        "digest": "sha256:8f683df092613e80bfebb164ed68ace8ea7d412dab766608bcda38e1ec64b31a",
-        "id": "evidence:8f683df092613e80",
+        "digest": "sha256:f5ccc150f055e0d2ed751991f353001a2ddc6f98c0f3d59e8db3bff63ed7e4d0",
+        "id": "evidence:f5ccc150f055e0d2",
         "kind": "state_observation",
-        "observed_at": "2026-12-19T20:02:16Z",
+        "observed_at": "2026-12-19T20:54:02Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:ce0028be20bc7461f44e12af1a9ccdc8e257b14ccb84557540e20ebd407526ab",
-          "prev": "sha256:1e4d6f747256cec6e6ff8ee823fb9f697b077c3b54ed9f92b7606fc5158ca670",
+          "evidence_format": "3",
+          "prev": "sha256:d3d7a528a888257a70152dd65ac0b0a6631ac11daa330a219f247b6d05207c53",
           "run": "r1"
         },
         "source": {
@@ -176,14 +179,15 @@
           "status_code": 200,
           "utility": "Ops.deploy.start"
         },
-        "digest": "sha256:63c0ee23b8601116eddb25882c93153130e14bfbe985401568a96e81a6eb5fc0",
-        "id": "evidence:63c0ee23b8601116",
+        "digest": "sha256:f4d9376a9fd16b410e6a8e19700a80c54a2c4edeb4dcf2cff25230b84fac9ef3",
+        "id": "evidence:f4d9376a9fd16b41",
         "kind": "mutation_action",
-        "observed_at": "2026-12-19T20:02:16Z",
+        "observed_at": "2026-12-19T20:54:02Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:ce0028be20bc7461f44e12af1a9ccdc8e257b14ccb84557540e20ebd407526ab",
-          "prev": "sha256:8f683df092613e80bfebb164ed68ace8ea7d412dab766608bcda38e1ec64b31a",
+          "evidence_format": "3",
+          "prev": "sha256:f5ccc150f055e0d2ed751991f353001a2ddc6f98c0f3d59e8db3bff63ed7e4d0",
           "run": "r1"
         },
         "source": {
@@ -201,14 +205,15 @@
             "status": "done"
           }
         },
-        "digest": "sha256:110be20075dfeafc91a7cfae64032daeca62b9070472fbd31283146ec858bfca",
-        "id": "evidence:110be20075dfeafc",
+        "digest": "sha256:b99449f1c238ef033f7b4dca8629515bd0683f0094dafcf5c5a2dc9ce2d30c0d",
+        "id": "evidence:b99449f1c238ef03",
         "kind": "state_observation",
-        "observed_at": "2026-12-19T20:02:16Z",
+        "observed_at": "2026-12-19T20:54:02Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:ce0028be20bc7461f44e12af1a9ccdc8e257b14ccb84557540e20ebd407526ab",
-          "prev": "sha256:63c0ee23b8601116eddb25882c93153130e14bfbe985401568a96e81a6eb5fc0",
+          "evidence_format": "3",
+          "prev": "sha256:f4d9376a9fd16b410e6a8e19700a80c54a2c4edeb4dcf2cff25230b84fac9ef3",
           "run": "r1"
         },
         "source": {
@@ -220,10 +225,10 @@
       },
       {
         "claim": {
-          "observation": "sha256:110be20075dfeafc91a7cfae64032daeca62b9070472fbd31283146ec858bfca",
+          "observation": "sha256:b99449f1c238ef033f7b4dca8629515bd0683f0094dafcf5c5a2dc9ce2d30c0d",
           "requirements": [],
           "response": {
-            "evidence": "sha256:110be20075dfeafc91a7cfae64032daeca62b9070472fbd31283146ec858bfca",
+            "evidence": "sha256:b99449f1c238ef033f7b4dca8629515bd0683f0094dafcf5c5a2dc9ce2d30c0d",
             "schema": {
               "valid": false
             },
@@ -231,14 +236,15 @@
             "utility": "Ops.deploy.get"
           }
         },
-        "digest": "sha256:77fdea4a418bba6c8d6f8bea031cfb2e06a46ad0a6842933a937769ed8fa97f1",
-        "id": "evidence:77fdea4a418bba6c",
+        "digest": "sha256:8d1643f4623a57ac477fdeaa38994fa536cd392f7e82f5ca6cc719a96e2bc609",
+        "id": "evidence:8d1643f4623a57ac",
         "kind": "evidence_check",
-        "observed_at": "2026-12-19T20:02:16Z",
+        "observed_at": "2026-12-19T20:54:02Z",
         "provenance": {
           "contract": "c.verify",
           "contract_ref": "c.verify@sha256:ce0028be20bc7461f44e12af1a9ccdc8e257b14ccb84557540e20ebd407526ab",
-          "prev": "sha256:110be20075dfeafc91a7cfae64032daeca62b9070472fbd31283146ec858bfca",
+          "evidence_format": "3",
+          "prev": "sha256:b99449f1c238ef033f7b4dca8629515bd0683f0094dafcf5c5a2dc9ce2d30c0d",
           "run": "r1"
         },
         "source": {
@@ -276,7 +282,7 @@
         "utility": "Ops.deploy.get"
       }
     ],
-    "ledger_head": "sha256:77fdea4a418bba6c8d6f8bea031cfb2e06a46ad0a6842933a937769ed8fa97f1",
+    "ledger_head": "sha256:8d1643f4623a57ac477fdeaa38994fa536cd392f7e82f5ca6cc719a96e2bc609",
     "limit_decisions": [
       {
         "constraints": [],

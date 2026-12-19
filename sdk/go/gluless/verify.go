@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	"strings"
 )
 
@@ -239,7 +240,9 @@ func VerifyHead(c *Contract, record map[string]any, head string) (rep Report) {
 		evidence[i] = ev
 		prov, _ := provStrings(ev["provenance"])
 		digest := evidenceDigest(strOf(ev["kind"]), mapOf(ev["claim"]), mapOf(ev["source"]), prov)
-		if strOf(ev["digest"]) != digest {
+		if f, ok := prov["evidence_format"]; !ok || f != EvidenceFormat {
+			bad = append(bad, fmt.Sprintf("#%d evidence_format %q is not %q", i, f, EvidenceFormat))
+		} else if strOf(ev["digest"]) != digest {
 			bad = append(bad, fmt.Sprintf("#%d digest %s != %s", i, strOf(ev["digest"]), digest))
 		} else if strOf(ev["id"]) != evidenceID(digest) {
 			bad = append(bad, fmt.Sprintf("#%d id %s does not match its digest", i, strOf(ev["id"])))
@@ -309,7 +312,7 @@ func VerifyHead(c *Contract, record map[string]any, head string) (rep Report) {
 		var spend int64
 		for _, id := range invoked {
 			if u := utilities[id]; u != nil && u.Cost != nil {
-				spend += *u.Cost
+				spend = addSat(spend, *u.Cost)
 			}
 		}
 		if spend > n {
@@ -318,7 +321,7 @@ func VerifyHead(c *Contract, record map[string]any, head string) (rep Report) {
 	}
 	if n, ok := ceilings["wall_time_ms"]; ok {
 		used, have := budgetUsed(record, "wall_time_ms")
-		if !have || used > float64(n) {
+		if c, ordered := pyCompare(used, pyNum{isInt: true, i: big.NewInt(n)}); !have || !ordered || c > 0 {
 			over = append(over, fmt.Sprintf("wall_time_ms %v > %d", used, n))
 		}
 	}
@@ -443,16 +446,16 @@ func mutatedAfter(evidence []map[string]any) bool {
 	return false
 }
 
-func budgetUsed(record map[string]any, dim string) (float64, bool) {
+func budgetUsed(record map[string]any, dim string) (pyNum, bool) {
 	budget := mapOf(record["budget"])
 	if d := mapOf(budget[dim]); d != nil {
-		return toNumber(d["used"])
+		return toPyNum(d["used"])
 	}
 	key := dim
 	if dim == "wall_time_ms" {
 		key = "elapsed_ms"
 	}
-	return toNumber(budget[key])
+	return toPyNum(budget[key])
 }
 
 func verifyAuthority(c *Contract, record map[string]any, evidence []map[string]any, utilities map[string]*Utility,

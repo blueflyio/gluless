@@ -255,6 +255,12 @@ func (r *Runtime) Resume(a Approval, opt Options) (*Result, error) {
 	if a.Decision != "approved" && a.Decision != "denied" {
 		return nil, &ApprovalBindingError{fmt.Sprintf("approval decision '%s' is neither approved nor denied", a.Decision)}
 	}
+	for _, e := range asMaps(state["evidence"]) {
+		p, _ := e["provenance"].(map[string]any)
+		if f, _ := p["evidence_format"].(string); f != EvidenceFormat {
+			return nil, &ApprovalBindingError{fmt.Sprintf("run '%s' was recorded in evidence format %v; this runtime writes format %s and will not mix them in one record. Re-run the contract.", r.runID, p["evidence_format"], EvidenceFormat)}
+		}
+	}
 	if err := r.restore(state); err != nil {
 		return nil, err
 	}
@@ -264,7 +270,7 @@ func (r *Runtime) Resume(a Approval, opt Options) (*Result, error) {
 	// The approval joins the ledger, so a pinned head covers it too.
 	r.evidence = append(r.evidence, buildEvidence("approval", deepCopy(model).(map[string]any), a.Utility,
 		r.runID, r.contract.ID, r.ref, r.ledgerHead(), nil))
-	n, _ := toNumber(state["step"])
+	n, _ := toInt64(state["step"])
 	step := int(n)
 
 	if a.Decision != "approved" {

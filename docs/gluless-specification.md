@@ -222,8 +222,15 @@ covered. The `source` of a `state_observation` or `mutation_action` carries
 the invocation's `step`, `inputs` and `action` (the digest an approval binds
 to); an `evidence_check` claim carries the `observation` it judged and the
 `response` facts its assertions read; an applied Approval is itself evidence
-(kind `approval`, claim = the Approval with its digest). Records persisted
-before this form (before `gluless verify`) still resume but do not verify.
+(kind `approval`, claim = the Approval with its digest). Every evidence
+item's `provenance` carries `evidence_format: "3"`, covered by its digest: the
+version of this digest rule (format 2 had no `prev` chain; records before
+`gluless verify` carry no marker). `verify` fails any other format at
+EVIDENCE and `resume` refuses a snapshot holding one with
+`ApprovalBindingError` before any I/O (re-run the contract), so an old record
+is refused, never misread or mixed. Numbers in records compare as JSON parses
+them: integer literals exactly, at any size, never rounded through float64 (so
+`9007199254740993 != 9007199254740992` in every runtime).
 Evidence is also a hash chain: `provenance.prev` is the previous item's digest
 (the first item's is the run's genesis digest over contract ref and run id),
 and the last digest is the run's `ledger_head`. With these, a run record can be

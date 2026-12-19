@@ -59,7 +59,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from gluless import goals, ir, validate
-from gluless.evidence import evidence_digest, ledger_genesis
+from gluless.evidence import EVIDENCE_FORMAT, evidence_digest, ledger_genesis
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitEvaluator
 from gluless.models import IR_VERSION, Contract, UtilityType
 
@@ -193,7 +193,9 @@ def _verify(contract: Contract, record: Any, report: Report, head: Optional[str]
         evidence.append(ev)
         digest = evidence_digest(ev["kind"], ev["claim"], ev["source"], ev["provenance"])
         prov = ev["provenance"]
-        if ev["digest"] != digest:
+        if prov.get("evidence_format") != EVIDENCE_FORMAT:
+            bad.append(f"#{i} evidence_format {prov.get('evidence_format')!r} is not {EVIDENCE_FORMAT!r}")
+        elif ev["digest"] != digest:
             bad.append(f"#{i} digest {ev['digest']} != {digest}")
         elif ev["id"] != f"evidence:{digest.split(':', 1)[1][:16]}":
             bad.append(f"#{i} id {ev['id']} does not match its digest")

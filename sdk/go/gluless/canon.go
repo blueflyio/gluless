@@ -201,22 +201,6 @@ func decodeJSON(data []byte) (any, error) {
 	return v, nil
 }
 
-// toNumber reports a JSON number as float64; booleans are never numbers.
-func toNumber(v any) (float64, bool) {
-	switch x := v.(type) {
-	case json.Number:
-		f, err := x.Float64()
-		return f, err == nil
-	case float64:
-		return x, true
-	case int:
-		return float64(x), true
-	case int64:
-		return float64(x), true
-	}
-	return 0, false
-}
-
 // deepCopy returns an independent copy of a decoded JSON value.
 func deepCopy(v any) any {
 	switch x := v.(type) {
