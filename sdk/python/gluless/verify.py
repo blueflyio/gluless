@@ -16,13 +16,19 @@ Checks, in order (each one names what it re-derives):
     EVIDENCE          every evidence item is well formed (strings where strings
                       are due, finite numbers) and its digest/id recompute;
                       provenance names this run, contract and contract ref
+    LEDGER            the evidence is one hash chain from this run's genesis:
+                      each item's `prev` is the digest before it; the chain's
+                      head equals the record's ledger_head and, when given,
+                      the head pinned when the run ended
     AUTHORITY         every invocation the evidence shows (one per
                       state_observation / mutation_action) is a utility of the
                       contract with the matching type; its recorded action
                       digest re-derives from its step and inputs; it was `allow`
                       under the Limits, or `approval_required` with an unused,
                       approved, well-formed Approval whose digest recomputes and
-                      which names this contract, this utility and that action
+                      which names this contract, this utility and that action.
+                      Approvals are read from the ledger (`approval` evidence);
+                      the record's `approvals` list must equal them
     BUDGET            calls and spend re-counted from the evidence stay within
                       declared ceilings; wall time as recorded
     PLAN              every planning record's digest recomputes
@@ -35,7 +41,12 @@ Checks, in order (each one names what it re-derives):
 
 What remains trusted: that the observation claim is what the capability
 returned. Digests make a record tamper-evident against its contract, not
-signed; signing belongs to an external store.
+signed; signing belongs to an external store. Without a pinned head, someone
+who rewrites a record can re-seal the whole chain; with the head published
+when the run ended (`prove` prints LEDGER_HEAD), a dropped, inserted,
+reordered or re-sealed evidence item or approval is detected. Plan records and
+recorded wall time are outside the chain: plans are never proof, and wall time
+is self-reported.
 
 The Go runtime's Verify applies the same rules; conformance/v0.1/verify holds
 both to the same verdicts.
@@ -48,7 +59,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from gluless import goals, ir, validate
-from gluless.evidence import EVIDENCE_FORMAT, INVOCATION_KEYS, evidence_digest, evidence_id
+from gluless.evidence import EVIDENCE_FORMAT, INVOCATION_KEYS, evidence_digest, evidence_id, ledger_genesis
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitEvaluator
 from gluless.models import IR_VERSION, Contract, UtilityType
 
@@ -56,6 +67,10 @@ from gluless.models import IR_VERSION, Contract, UtilityType
 _INVOCATION_KINDS = {"state_observation": "observation", "mutation_action": "mutation"}
 _APPROVAL_KEYS = {"contract", "action", "utility", "decision", "approver", "reason", "ir_version"}
 
+
+# Without a pinned head, LEDGER proves only that the record is internally one
+# chain: a forger who reseals every item and the record's own ledger_head passes.
+_UNPINNED = "unpinned: detects edits, drops and reorders, not a whole-record reseal; pass --head"
 
 # Every key an evidence source may hold: what the builder writes, nothing else.
 _SOURCE_KEYS = INVOCATION_KEYS | {"utility"}
@@ -141,16 +156,19 @@ def _budget_used(record: Dict[str, Any], dim: str) -> Any:
     return budget.get("elapsed_ms" if dim == "wall_time_ms" else dim)
 
 
-def verify(contract: Contract, record: Any) -> Report:
+def verify(contract: Contract, record: Any, head: Optional[str] = None) -> Report:
+    """Re-derive the run's verdict. `head` pins the ledger head published when
+    the run ended (empty means no pin); without it the chain is checked for
+    internal consistency only."""
     report = Report()
     try:
-        _verify(contract, record, report)
+        _verify(contract, record, report, head or None)
     except Exception as e:  # noqa: BLE001 - a verifier fails closed, it never raises
         report.checks.append(Check("RECORD", False, f"verifier could not read the record: {e.__class__.__name__}"))
     return report
 
 
-def _verify(contract: Contract, record: Any, report: Report) -> None:
+def _verify(contract: Contract, record: Any, report: Report, head: Optional[str]) -> None:
     add = lambda name, ok, detail="": report.checks.append(Check(name, bool(ok), detail))  # noqa: E731
 
     if not isinstance(record, dict):
@@ -197,15 +215,32 @@ def _verify(contract: Contract, record: Any, report: Report) -> None:
         by_digest[digest] = i
     add("EVIDENCE", not bad, "; ".join(bad) if bad else f"{len(evidence)} digests recompute")
 
+    # LEDGER: one chain from genesis, ending where the record and the pin say.
+    link = ledger_genesis(ref, run)
+    broken: List[str] = []
+    for i, ev in enumerate(raw):
+        prov = ev.get("provenance") if isinstance(ev, dict) else None
+        prev = prov.get("prev") if isinstance(prov, dict) else None
+        if not isinstance(prev, str) or prev != link:
+            broken.append(f"#{i} prev does not link to {'genesis' if i == 0 else f'#{i - 1}'}")
+        digest = ev.get("digest") if isinstance(ev, dict) else None
+        link = digest if isinstance(digest, str) else ""
+    if record.get("ledger_head") is not None and record.get("ledger_head") != link:  # absent: Result-less records
+        broken.append(f"record ledger_head {record.get('ledger_head')} is not the chain head {link}")
+    if head is not None and head != link:
+        broken.append(f"chain head {link} is not the pinned head {head}")
+    add("LEDGER", not broken, "; ".join(broken) if broken else f"head={link}" + (" (pinned)" if head else f" ({_UNPINNED})"))
+
     # AUTHORITY: every invocation shown by the evidence was permitted.
     utilities = {u.id: u for u in contract.utilities}
     evaluator = LimitEvaluator(contract)
     approvals: List[Dict[str, Any]] = []
     problems: List[str] = []
-    listed = record.get("approvals") if record.get("approvals") is not None else []
-    if not isinstance(listed, list):
-        problems.append("approvals is not a list")
-        listed = []
+    # Approvals come from the ledger; the record's list is only a copy of them.
+    listed = [e["claim"] for e in evidence if e.get("kind") == "approval"]
+    copied = record.get("approvals") if record.get("approvals") is not None else []
+    if ir.canonical_json({"a": copied}) != ir.canonical_json({"a": listed}):
+        problems.append("record approvals differ from the approvals in the ledger")
     for j, a in enumerate(listed):
         if not _approval_ok(a):
             problems.append(f"approval #{j} is not an Approval")

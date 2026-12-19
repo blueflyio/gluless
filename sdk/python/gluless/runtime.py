@@ -33,7 +33,7 @@ from gluless import goals, ir, validate
 from gluless import responses as response_validation
 from gluless.bindings import UtilityResolver
 from gluless.budgets import BudgetAccount, BudgetExceededError
-from gluless.evidence import EVIDENCE_FORMAT, Evidence, EvidenceBuilder
+from gluless.evidence import EVIDENCE_FORMAT, Evidence, EvidenceBuilder, ledger_genesis
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitDecision, LimitEvaluator
 from gluless.models import Approval, ApprovalDecision, Contract, Goal, Utility, UtilityType
 from gluless.planner import FirstPlanner, Planner, PlannerError, PlanView, build_menu
@@ -203,6 +203,7 @@ class GluLessRuntime:
             approvals=self.approvals,
             budget=self.budget.report() if self.budget is not None else {},
             plan=self.plan,
+            ledger_head=self._ledger_head(),
         )
 
     def _finish(self, result: Result) -> Result:
@@ -226,6 +227,7 @@ class GluLessRuntime:
             "approvals": self.approvals,
             "budget": self.budget.to_state() if self.budget is not None else {},
             "plan": self.plan,
+            "ledger_head": self._ledger_head(),
         }
 
     def _restore(self, state: Dict[str, Any]) -> None:
@@ -237,6 +239,12 @@ class GluLessRuntime:
         self.budget = BudgetAccount.for_contract(self.contract, self.clock)
         self.budget.restore(state.get("budget") or {})
         self.plan = list(state.get("plan") or [])
+
+    def _ledger_head(self) -> str:
+        """Digest of the run's latest evidence, or its genesis: the next item's `prev`."""
+        if self.evidence_list:
+            return self.evidence_list[-1].digest
+        return ledger_genesis(self.contract_ref, self.run_id)
 
     def _invocation(self, kind: str, step: int, utility: Utility, inputs_map: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         """step, inputs and action digest of one invocation, recorded in its evidence source."""
@@ -337,7 +345,20 @@ class GluLessRuntime:
                     f"run '{self.run_id}' was recorded in evidence format {found!r}; this runtime writes "
                     f"format {EVIDENCE_FORMAT!r} and will not mix them in one record. Re-run the contract.")
         self._restore(state)
-        self.approvals.append({**approval.model_dump(mode="json"), "digest": ir.digest(approval)})
+        record = {**approval.model_dump(mode="json"), "digest": ir.digest(approval)}
+        self.approvals.append(record)
+        # The approval joins the ledger, so a pinned head covers it too.
+        self.evidence_list.append(
+            EvidenceBuilder.build(
+                kind="approval",
+                claim=record,
+                source_utility=approval.utility,
+                run_id=self.run_id,
+                contract_id=self.contract.id,
+                contract_ref=self.contract_ref,
+                prev=self._ledger_head(),
+            )
+        )
         step = int(state["step"])
 
         if approval.decision != ApprovalDecision.APPROVED:
@@ -531,6 +552,7 @@ class GluLessRuntime:
                             run_id=self.run_id,
                             contract_id=self.contract.id,
                             contract_ref=self.contract_ref,
+                            prev=self._ledger_head(),
                         )
                     )
                     observed_since_mutation = True
@@ -576,6 +598,7 @@ class GluLessRuntime:
                             run_id=self.run_id,
                             contract_id=self.contract.id,
                             contract_ref=self.contract_ref,
+                            prev=self._ledger_head(),
                         )
                     )
                     self._step("evidence.evaluate", False)
@@ -617,6 +640,7 @@ class GluLessRuntime:
                         run_id=self.run_id,
                         contract_id=self.contract.id,
                         contract_ref=self.contract_ref,
+                        prev=self._ledger_head(),
                     )
                 )
 

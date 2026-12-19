@@ -16,10 +16,11 @@ class Evidence:
     provenance: Dict[str, str]
 
 # Version of the evidence digest rule, carried in every item's provenance and
-# covered by its digest. Format 2 = `evidence_digest` below (IR canonical form,
-# "sha256:" prefix, invocation fields in source). Records written before it carry
-# no marker; verify and resume refuse them instead of misreading their digests.
-EVIDENCE_FORMAT = "2"
+# covered by its digest. Format 3 = `evidence_digest` below (IR canonical form,
+# "sha256:" prefix, invocation fields in source) plus the `prev` hash chain;
+# format 2 had no chain, and records before it carry no marker. verify and
+# resume refuse any other format instead of misreading its digests.
+EVIDENCE_FORMAT = "3"
 
 
 def evidence_digest(kind: str, claim: Dict[str, Any], source: Dict[str, Any], provenance: Dict[str, Any]) -> str:
@@ -62,6 +63,7 @@ class EvidenceBuilder:
         contract_id: str,
         observed_at: Optional[str] = None,
         contract_ref: Optional[str] = None,
+        prev: Optional[str] = None,
         invocation: Optional[Dict[str, Any]] = None,
     ) -> Evidence:
         if not observed_at:
@@ -83,6 +85,10 @@ class EvidenceBuilder:
         if contract_ref:
             # Content-bound: the digest covers the exact contract (id@sha256) the run executed.
             provenance["contract_ref"] = contract_ref
+        if prev:
+            # Hash chain: the digest of the run's previous evidence (or its genesis),
+            # so dropping, inserting or reordering an item breaks every later digest.
+            provenance["prev"] = prev
 
         digest = evidence_digest(kind, claim, source, provenance)
         ev_id = evidence_id(digest)
@@ -96,3 +102,8 @@ class EvidenceBuilder:
             digest=digest,
             provenance=provenance
         )
+
+
+def ledger_genesis(contract_ref: str, run_id: str) -> str:
+    """The `prev` of a run's first evidence: binds the chain to one run of one contract."""
+    return ir.digest({"contract": contract_ref, "run": run_id, "ledger": "genesis"})

@@ -22,10 +22,10 @@ type Evidence struct {
 
 // EvidenceFormat versions the evidence digest rule. It is carried in every
 // item's provenance and covered by its digest; records without it (written
-// before format 2) are refused by Verify and Resume, never misread.
-const EvidenceFormat = "2"
+// before this format) are refused by Verify and Resume, never misread.
+const EvidenceFormat = "3"
 
-func buildEvidence(kind string, claim map[string]any, utility, runID, contractID, contractRef string, invocation map[string]any) Evidence {
+func buildEvidence(kind string, claim map[string]any, utility, runID, contractID, contractRef, prev string, invocation map[string]any) Evidence {
 	source := map[string]any{"utility": utility}
 	for k, v := range invocation {
 		if !invocationKeys[k] {
@@ -36,6 +36,10 @@ func buildEvidence(kind string, claim map[string]any, utility, runID, contractID
 	prov := map[string]string{"run": runID, "contract": contractID, "evidence_format": EvidenceFormat}
 	if contractRef != "" {
 		prov["contract_ref"] = contractRef
+	}
+	if prev != "" {
+		// Hash chain: the previous evidence's digest (or the run's genesis).
+		prov["prev"] = prev
 	}
 	digest := evidenceDigest(kind, claim, source, prov)
 	return Evidence{
@@ -90,3 +94,9 @@ func isSHA256Digest(d string) bool {
 // invocationKeys are the keys an invocation may add to an evidence source;
 // "utility" and anything else belong to the builder and are never overwritten.
 var invocationKeys = map[string]bool{"step": true, "inputs": true, "action": true}
+
+// ledgerGenesis is the prev of a run's first evidence: it binds the chain to
+// one run of one contract.
+func ledgerGenesis(contractRef, runID string) string {
+	return Digest(map[string]any{"contract": contractRef, "run": runID, "ledger": "genesis"})
+}

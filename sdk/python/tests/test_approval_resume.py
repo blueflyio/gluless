@@ -149,9 +149,9 @@ def test_file_store_survives_a_new_process(case, contract, tmp_path):
         fresh_store = FileRunStore(str(tmp_path))  # nothing shared but the directory
         res = GluLessRuntime(contract, run_id="run-7").resume(_approval(pending), fresh_store, server_url=server.url)
     assert res.status == "satisfied"
-    # observed before stopping, re-observed on resume, acted, observed again, judged
+    # observed before stopping, approval joins the ledger, re-observed on resume, acted, observed again, judged
     assert [e.kind for e in res.evidence] == [
-        "state_observation", "state_observation", "mutation_action", "state_observation", "evidence_check"
+        "state_observation", "approval", "state_observation", "mutation_action", "state_observation", "evidence_check"
     ]
 
 
@@ -175,7 +175,7 @@ def test_snapshot_without_evidence_format_is_refused_before_io(case, contract):
         assert store.load("r1")["status"] == "waiting_for_approval"
 
 
-@pytest.mark.parametrize("marker", ["1", 2, "", None])
+@pytest.mark.parametrize("marker", ["1", "2", 3, "", None])
 def test_snapshot_with_another_evidence_format_is_refused(case, contract, marker):
     store = MemoryRunStore()
     with ScriptedServer(case["world"], case["routes"]) as server:

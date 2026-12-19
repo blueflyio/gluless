@@ -14,7 +14,7 @@ import pytest
 
 from gluless import ir
 from gluless.cli import EX_CONFIG, main
-from gluless.evidence import EVIDENCE_FORMAT, EvidenceBuilder, evidence_digest, evidence_id
+from gluless.evidence import EVIDENCE_FORMAT, EvidenceBuilder, evidence_digest, evidence_id, ledger_genesis
 from gluless.models import Approval, ApprovalDecision, Contract
 from gluless.runstore import MemoryRunStore
 from gluless.runtime import GluLessRuntime
@@ -65,6 +65,7 @@ def _reseal(record, contract):
     """What a forger with no key but full knowledge can do: recompute every digest."""
     ref = ir.contract_id_ref(contract)
     old_to_new = {}
+    link = ledger_genesis(ref, record["run_id"])
     for ev in record["evidence"]:
         claim = ev["claim"]
         if ev["kind"] == "evidence_check":
@@ -77,9 +78,12 @@ def _reseal(record, contract):
                                                 "kind": kind, "utility": ev["source"]["utility"],
                                                 "inputs": ev["source"]["inputs"]})
         ev["provenance"]["contract_ref"] = ref
+        ev["provenance"]["prev"] = link
         new = evidence_digest(ev["kind"], claim, ev["source"], ev["provenance"])
         old_to_new[ev["digest"]] = new
         ev["digest"], ev["id"] = new, "evidence:" + new.split(":", 1)[1][:16]
+        link = new
+    record["ledger_head"] = link
     for p in record.get("plan") or []:
         body = {k: v for k, v in p.items() if k != "digest"}
         p["digest"] = ir.digest({"contract": ref, "run": record["run_id"], **body})
@@ -164,6 +168,40 @@ def test_evidence_policy_rejudged_offline():
     assert "EVIDENCE_POLICY" in verify(contract, _reseal(record, contract)).failed
 
 
+def test_ledger_chains_from_genesis_to_head():
+    contract = _contract(["allow *"])
+    record = _run(contract)
+    ev = record["evidence"]
+    assert ev[0]["provenance"]["prev"] == ledger_genesis(ir.contract_id_ref(contract), "r1")
+    assert all(ev[i]["provenance"]["prev"] == ev[i - 1]["digest"] for i in range(1, len(ev)))
+    assert record["ledger_head"] == ev[-1]["digest"]
+    assert verify(contract, record, head=record["ledger_head"]).verified
+
+
+def test_dropped_evidence_breaks_the_ledger():
+    """Dropping the mutation leaves goals judged on a fresh observation: only the chain notices."""
+    contract = _contract(["allow *"])
+    record = _run(contract)
+    record["evidence"] = [e for e in record["evidence"] if e["kind"] != "mutation_action"]
+    assert verify(contract, record).failed == ["LEDGER"]
+
+
+def test_resealed_rewrite_is_caught_only_by_a_pinned_head():
+    contract = _contract(["allow *"])
+    record = _run(contract)
+    pinned = record["ledger_head"]
+    record["evidence"] = [e for e in record["evidence"] if e["kind"] != "mutation_action"]
+    resealed = _reseal(record, contract)
+    assert verify(contract, resealed).verified
+    assert verify(contract, resealed, head=pinned).failed == ["LEDGER"]
+
+
+def test_resumed_run_continues_one_chain():
+    contract = _contract(["allow read", "require approval for Ops.deploy.start"])
+    record = _run(contract, approve=True)
+    assert verify(contract, record, head=record["ledger_head"]).verified
+
+
 def test_unsatisfied_record_never_verifies():
     contract = _contract(["allow *"])
     record = _run(contract)
@@ -204,11 +242,36 @@ def test_observation_approval_binds_to_its_action():
              "approver": "t", "reason": None, "ir_version": "0.1.0"}
         return {**a, "digest": ir.digest(a)}
 
-    observed = [e["source"]["action"] for e in record["evidence"] if e["kind"] == "state_observation"]
-    record["approvals"] = [approval(a) for a in observed]
-    assert verify(gated, record).verified
-    record["approvals"] = [approval("sha256:" + "1" * 64) for _ in observed]
-    assert verify(gated, record).failed == ["AUTHORITY"]
+    def gate(action_for):
+        r = copy.deepcopy(record)
+        evidence, approvals = [], []
+        for e in r["evidence"]:
+            if e["kind"] == "state_observation":
+                a = approval(action_for(e["source"]["action"]))
+                approvals.append(a)
+                evidence.append({"kind": "approval", "claim": a, "source": {"utility": "Ops.deploy.get"},
+                                 "provenance": dict(e["provenance"]), "id": "", "digest": ""})
+            evidence.append(e)
+        r["evidence"], r["approvals"] = evidence, approvals
+        return _reseal(r, gated)
+
+    assert verify(gated, gate(lambda a: a)).verified
+    assert verify(gated, gate(lambda a: "sha256:" + "1" * 64)).failed == ["AUTHORITY"]
+
+
+def test_approvals_are_read_from_the_ledger():
+    contract = _contract(["allow read", "require approval for Ops.deploy.start"])
+    record = _run(contract, approve=True)
+    assert [e["kind"] for e in record["evidence"]].count("approval") == 1
+    pinned = record["ledger_head"]
+    extra = copy.deepcopy(record)
+    extra["approvals"].append(copy.deepcopy(extra["approvals"][0]))
+    assert verify(contract, extra, head=pinned).failed == ["AUTHORITY"]
+
+
+def test_empty_head_is_no_pin():
+    contract = _contract(["allow *"])
+    assert verify(contract, _run(contract), head="").verified
 
 
 # --- CLI: prove --record, then verify with the network gone -----------------
@@ -230,6 +293,10 @@ def test_cli_prove_record_then_verify_offline(tmp_path, capsys, monkeypatch):
     assert main(["verify", "--contract", contract_ir, "--record", record]) == 0
     out = capsys.readouterr().out
     assert "VERIFIED=YES" in out and "CONTRACT_DIGEST=PASS" in out
+    head = json.loads(Path(record).read_text())["ledger_head"]
+    assert main(["verify", "--contract", contract_ir, "--record", record, "--head", head]) == 0
+    assert main(["verify", "--contract", contract_ir, "--record", record, "--head", "sha256:" + "0" * 64]) == 1
+    capsys.readouterr()
 
     # The .glu plus a local OpenAPI binds to the same contract digest.
     assert main(["verify", "--contract", str(CONTRACT), "--openapi", str(OPENAPI), "--record", record]) == 0
@@ -297,6 +364,15 @@ def test_source_with_an_undeclared_key_is_refused_even_when_resealed():
     record = _run(contract)
     record["evidence"][0]["source"]["server"] = "https://elsewhere.example"
     assert verify(contract, _reseal(record, contract)).failed == ["EVIDENCE"]
+
+
+def test_ledger_line_says_whether_the_head_was_pinned():
+    contract = _contract(["allow *"])
+    record = _run(contract)
+    unpinned = [c for c in verify(contract, record).checks if c.name == "LEDGER"][0]
+    pinned = [c for c in verify(contract, record, head=record["ledger_head"]).checks if c.name == "LEDGER"][0]
+    assert "unpinned" in unpinned.detail and "--head" in unpinned.detail
+    assert pinned.detail.endswith("(pinned)")
 
 
 def test_budget_ceilings_are_ascii_digits_of_any_length():

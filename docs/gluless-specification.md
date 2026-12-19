@@ -221,21 +221,35 @@ insignificant whitespace, UTF-8, non-ASCII kept. An evidence `id` is
 covered. The `source` of a `state_observation` or `mutation_action` carries
 the invocation's `step`, `inputs` and `action` (the digest an approval binds
 to); an `evidence_check` claim carries the `observation` it judged and the
-`response` facts its assertions read. Every evidence item's `provenance`
-carries `evidence_format: "2"`, covered by its digest: the version of this
-digest rule. Records persisted before it (before `gluless verify`) carry no
-marker; `verify` fails them at EVIDENCE and `resume` refuses them with
+`response` facts its assertions read; an applied Approval is itself evidence
+(kind `approval`, claim = the Approval with its digest). Every evidence
+item's `provenance` carries `evidence_format: "3"`, covered by its digest: the
+version of this digest rule (format 2 had no `prev` chain; records before
+`gluless verify` carry no marker). `verify` fails any other format at
+EVIDENCE and `resume` refuses a snapshot holding one with
 `ApprovalBindingError` before any I/O (re-run the contract), so an old record
-is refused, never misread or mixed with format-2 items. Numbers in records
-compare as JSON parses them: integer literals exactly, never rounded through
-float64 (so `9007199254740993 != 9007199254740992` in every runtime), up to
-4300 digits (CPython's limit; a longer literal is refused in every runtime).
-Budget ceilings are ASCII digits of any length, held as int64 (a larger one
-counts as 2^63-1), and spend is summed exactly against them. `resume` also
-refuses, before any I/O, a snapshot whose `evidence` is not a list or whose
-step or budget counters are not integers. With
-these, a run record can be re-judged offline by `gluless verify` (checks listed
-in `conformance/v0.1/README.md`). Digests make a record tamper-evident against
+is refused, never misread or mixed. Numbers in records compare as JSON parses
+them: integer literals exactly, never rounded through float64 (so
+`9007199254740993 != 9007199254740992` in every runtime), up to 4300 digits
+(CPython's limit; a longer literal is refused in every runtime). Budget
+ceilings are ASCII digits of any length, held as int64 (a larger one counts as
+2^63-1), and spend is summed exactly against them. `resume` also refuses,
+before any I/O, a snapshot whose `evidence` is not a list or whose step or
+budget counters are not integers.
+Evidence is also a hash chain: `provenance.prev` is the previous item's digest
+(the first item's is the run's genesis digest over contract ref and run id),
+and the last digest is the run's `ledger_head`. With these, a run record can be
+re-judged offline by `gluless verify` (checks listed in
+`conformance/v0.1/README.md`); with the `ledger_head` published when the run
+ended (`--head`), a dropped, inserted, reordered or re-sealed evidence item or
+approval is detected. Pinned and unpinned verification are not equally strong.
+Without `--head`, verify proves only that the record is one consistent chain.
+It catches an edited, dropped or reordered item, but not a forger who re-seals
+every item and the record's own `ledger_head`. The LEDGER line then says
+`unpinned`, and the verdict is only as trustworthy as the record's custody.
+Publish `LEDGER_HEAD` somewhere the record's holder cannot rewrite, and verify
+against it. Plan records and recorded wall time sit outside the
+chain: plans are never proof, and wall time is self-reported. Digests make a record tamper-evident against
 its contract, not signed: that the observation is what the capability returned
 is still trusted.
 
@@ -247,7 +261,8 @@ It is separate from `ir_version`, which versions the contract schema.
 | Format | Written by | Digest rule |
 |---|---|---|
 | (no marker) | runtimes before `gluless verify` | legacy hex digest over the older evidence form |
-| `"2"` | this runtime | `sha256:` + IR canonical form over kind, claim, source, provenance; source = `utility` + `step`, `inputs`, `action` |
+| `"2"` | #57 (offline verify, before the ledger) | same rule without `prev` |
+| `"3"` | this runtime | `sha256:` + IR canonical form over kind, claim, source, provenance; source = `utility` + `step`, `inputs`, `action`; provenance carries `prev` (hash chain) |
 
 Policy, in both runtimes:
 

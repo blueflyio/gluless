@@ -200,6 +200,7 @@ def prove(
     print("GOAL_EVALUATION=PASS")
     print("PROVEN=YES")
     print(f"CONTRACT={result.contract_ref}")
+    print(f"LEDGER_HEAD={result.ledger_head}")
     print(f"WORLD_STATE={json.dumps(result.final_state, sort_keys=True)}")
     if record_dir:
         # The bound IR is what the run executed and what the record's digests name;
@@ -211,7 +212,9 @@ def prove(
     return 0
 
 
-def verify_record(contract_path: Path, record_path: Path, openapi_path: Optional[Path] = None) -> int:
+def verify_record(
+    contract_path: Path, record_path: Path, openapi_path: Optional[Path] = None, head: Optional[str] = None
+) -> int:
     """Re-derive a run's verdict offline from its record and the contract."""
     text = contract_path.read_text(encoding="utf-8")
     if contract_path.suffix == ".glu":
@@ -230,7 +233,7 @@ def verify_record(contract_path: Path, record_path: Path, openapi_path: Optional
     except ValueError:
         print("RECORD=FAIL not JSON")
         return 1
-    report = offline.verify(contract, record if isinstance(record, dict) else {})
+    report = offline.verify(contract, record if isinstance(record, dict) else {}, head=head)
     for line in report.lines():
         print(line)
     return 0 if report.verified else 1
@@ -276,6 +279,8 @@ def _build_parser() -> argparse.ArgumentParser:
     verify_p.add_argument("--contract", required=True, help="Contract IR JSON (as `prove --record` writes it), or a .glu with --openapi")
     verify_p.add_argument("--record", required=True, help="Run record JSON (RunStore snapshot or Result)")
     verify_p.add_argument("--openapi", default="", help="Local OpenAPI file, only to bind a .glu contract")
+    verify_p.add_argument("--head", default="", help="Ledger head published when the run ended (`prove` prints LEDGER_HEAD). Without it, "
+                          "verify cannot detect a record re-sealed end to end; the LEDGER line says unpinned")
     return parser
 
 
@@ -325,7 +330,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print("verify is offline: --openapi must be a local file", file=sys.stderr)
                 return EX_CONFIG
             openapi = Path(args.openapi).expanduser().resolve()
-        return verify_record(contract_path, record_path, openapi)
+        return verify_record(contract_path, record_path, openapi, head=args.head.strip() or None)
     return 2
 
 

@@ -73,11 +73,12 @@ def _cases():
 
     # Shape parity: Python and Go accept exactly the same records.
     def approval_variant(edit):
+        """Edit the approval in the ledger and in the record, then re-seal."""
         r = _run(gated, approve=True)
-        a = r["approvals"][0]
-        edit(a)
-        a["digest"] = ir.digest({k: v for k, v in a.items() if k != "digest"})
-        return r
+        for a in [r["approvals"][0]] + [e["claim"] for e in r["evidence"] if e["kind"] == "approval"]:
+            edit(a)
+            a["digest"] = ir.digest({k: v for k, v in a.items() if k != "digest"})
+        return _reseal(r, gated)
 
     yield ("approval-missing-fields-is-not-an-approval", "Approval without reason and ir_version, digest resealed.",
            gated, approval_variant(lambda a: [a.pop("reason"), a.pop("ir_version")]))
@@ -118,14 +119,57 @@ def _cases():
              "approver": "conformance", "reason": None, "ir_version": "0.1.0"}
         return {**a, "digest": ir.digest(a)}
 
-    r = _reseal(_run(allow), read_gated)
-    observed = [e["source"]["action"] for e in r["evidence"] if e["kind"] == "state_observation"]
-    r["approvals"] = [read_approval(a) for a in observed]
-    yield "observation-approval-bound-to-action-verifies", "Each gated read carries its own Approval.", read_gated, r
-    r = copy.deepcopy(r)
-    r["approvals"] = [read_approval("sha256:" + "1" * 64) for _ in observed]
+    def with_read_approvals(action_for):
+        """Each gated read preceded, in the ledger, by the Approval for it."""
+        r = _reseal(_run(allow), read_gated)
+        evidence, approvals = [], []
+        for e in r["evidence"]:
+            if e["kind"] == "state_observation":
+                a = read_approval(action_for(e["source"]["action"]))
+                approvals.append(a)
+                evidence.append({"kind": "approval", "claim": a, "source": {"utility": "Ops.deploy.get"},
+                                 "provenance": dict(e["provenance"]), "observed_at": e["observed_at"],
+                                 "id": "", "digest": ""})
+            evidence.append(e)
+        r["evidence"], r["approvals"] = evidence, approvals
+        return _reseal(r, read_gated)
+
+    yield ("observation-approval-bound-to-action-verifies", "Each gated read carries its own Approval.", read_gated,
+           with_read_approvals(lambda action: action))
     yield ("observation-approval-for-other-action-is-unauthorized", "Approvals naming the utility but another action.",
-           read_gated, r)
+           read_gated, with_read_approvals(lambda action: "sha256:" + "1" * 64))
+
+    r = _run(gated, approve=True)
+    r["approvals"].append(copy.deepcopy(r["approvals"][0]))
+    yield "approval-outside-ledger-is-unauthorized", "An approval added to the record but not to the ledger.", gated, r
+
+    r = _run(allow)
+    r["evidence"] = [e for e in r["evidence"] if e["kind"] != "mutation_action"]
+    yield "dropped-evidence-breaks-ledger", "The mutation's evidence removed; goals still hold.", allow, r
+
+    r = _run(allow)
+    pinned = r["ledger_head"]
+    r["evidence"] = [e for e in r["evidence"] if e["kind"] != "mutation_action"]
+    yield ("resealed-rewrite-fails-pinned-head", "Chain re-sealed after a drop; the head published at run end pins it.",
+           allow, _reseal(r, allow), pinned)
+
+    # The same forgery with no pin VERIFIES: unpinned verification is weaker, by design.
+    r = _run(allow)
+    r["evidence"] = [e for e in r["evidence"] if e["kind"] != "mutation_action"]
+    yield ("resealed-rewrite-unpinned-verifies", "The same re-sealed drop with no head: unpinned verify cannot see it.",
+           allow, _reseal(r, allow))
+
+    r = _run(gated, approve=True)
+    yield "resumed-run-matches-pinned-head", "One chain across the approval wait.", gated, r, r["ledger_head"]
+
+    r = _run(gated, approve=True)
+    pinned = r["ledger_head"]
+    a = next(e["claim"] for e in r["evidence"] if e["kind"] == "approval")
+    a["approver"] = "someone-else"
+    a["digest"] = ir.digest({k: v for k, v in a.items() if k != "digest"})
+    r["approvals"] = [copy.deepcopy(a)]
+    yield ("resealed-approval-swap-fails-pinned-head", "An approval rewritten and the chain re-sealed.",
+           gated, _reseal(r, gated), pinned)
 
     # Evidence format gate: a record without the format marker (written before
     # format 2) is refused, never misread, even when every digest recomputes.
@@ -133,6 +177,10 @@ def _cases():
     for ev in r["evidence"]:
         del ev["provenance"]["evidence_format"]
     yield "unversioned-evidence-fails-evidence", "Every item lacks evidence_format; digests resealed.", allow, _reseal(r, allow)
+    r = _run(allow)
+    for ev in r["evidence"]:
+        ev["provenance"]["evidence_format"] = "2"
+    yield "format-2-evidence-fails-evidence", "Every item claims the pre-ledger format 2; digests resealed.", allow, _reseal(r, allow)
 
     # Integers compare exactly, as Python's json.loads holds them: never via float64.
     big = 9007199254740993  # 2**53 + 1: float64 would round it to 2**53
@@ -165,7 +213,8 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for old in OUT.glob("*.json"):
         old.unlink()
-    for name, description, contract, record in _cases():
+    for name, description, contract, record, *pin in _cases():
+        head = pin[0] if pin else None
         case = {
             "name": name,
             "description": description,
@@ -173,9 +222,11 @@ def main() -> None:
             "record": copy.deepcopy(record),
             "expect": {"verified": None, "failed": None},
         }
+        if head is not None:
+            case["head"] = head
         # Raw JSON a Python dict cannot hold: a number literal beyond float range.
         text = json.dumps(case, indent=2, sort_keys=True, ensure_ascii=False).replace('"__HUGE__"', "1e400")
-        report = verify(contract, json.loads(text)["record"])
+        report = verify(contract, json.loads(text)["record"], head=head)
         text = text.replace('"verified": null', f'"verified": {json.dumps(report.verified)}').replace(
             '"failed": null', f'"failed": {json.dumps(report.failed)}')
         (OUT / f"{name}.json").write_text(text + "\n", encoding="utf-8")

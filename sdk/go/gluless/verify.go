@@ -180,7 +180,12 @@ func DecodeRecord(data []byte) (map[string]any, error) { return loadState(data) 
 
 // Verify re-derives the verdict of one run record (decoded with DecodeRecord)
 // against contract c. Malformed input fails a check; it never panics.
-func Verify(c *Contract, record map[string]any) (rep Report) {
+func Verify(c *Contract, record map[string]any) Report { return VerifyHead(c, record, "") }
+
+// VerifyHead is Verify with the ledger head published when the run ended
+// pinned ("" is no pin): a record re-sealed after any rewrite of its evidence
+// or approvals no longer matches it.
+func VerifyHead(c *Contract, record map[string]any, head string) (rep Report) {
 	defer func() {
 		if p := recover(); p != nil {
 			rep.Checks = append(rep.Checks, VerifyCheck{Name: "RECORD", Passed: false,
@@ -268,6 +273,39 @@ func Verify(c *Contract, record map[string]any) (rep Report) {
 		add("EVIDENCE", false, strings.Join(bad, "; "))
 	} else {
 		add("EVIDENCE", true, fmt.Sprintf("%d digests recompute", len(evidence)))
+	}
+
+	// LEDGER: one chain from genesis, ending where the record and the pin say.
+	link := ledgerGenesis(ref, run)
+	broken := []string{}
+	for i, e := range evList {
+		ev := mapOf(e)
+		if prev, ok := mapOf(ev["provenance"])["prev"].(string); !ok || prev != link {
+			to := "genesis"
+			if i > 0 {
+				to = fmt.Sprintf("#%d", i-1)
+			}
+			broken = append(broken, fmt.Sprintf("#%d prev does not link to %s", i, to))
+		}
+		link = strOf(ev["digest"])
+	}
+	if h, ok := record["ledger_head"]; ok && h != nil {
+		if hs, isStr := h.(string); !isStr || hs != link {
+			broken = append(broken, fmt.Sprintf("record ledger_head %v is not the chain head %s", h, link))
+		}
+	}
+	if head != "" && head != link {
+		broken = append(broken, fmt.Sprintf("chain head %s is not the pinned head %s", link, head))
+	}
+	switch {
+	case len(broken) > 0:
+		add("LEDGER", false, strings.Join(broken, "; "))
+	case head != "":
+		add("LEDGER", true, "head="+link+" (pinned)")
+	default:
+		// Unpinned, LEDGER proves only internal consistency: a forger who reseals
+		// every item and the record's own ledger_head passes.
+		add("LEDGER", true, "head="+link+" (unpinned: detects edits, drops and reorders, not a whole-record reseal; pass --head)")
 	}
 
 	// AUTHORITY: every invocation shown by the evidence was permitted.
@@ -444,12 +482,19 @@ func verifyAuthority(c *Contract, record map[string]any, evidence []map[string]a
 	ref, run string, add func(string, bool, string)) {
 	problems := []string{}
 	approvals := []map[string]any{}
-	var listed []any
-	if a, has := record["approvals"]; has && a != nil {
-		var ok bool
-		if listed, ok = a.([]any); !ok {
-			problems = append(problems, "approvals is not a list")
+	// Approvals come from the ledger; the record's list is only a copy of them.
+	listed := []any{}
+	for _, ev := range evidence {
+		if strOf(ev["kind"]) == "approval" {
+			listed = append(listed, ev["claim"])
 		}
+	}
+	copied := record["approvals"]
+	if copied == nil {
+		copied = []any{}
+	}
+	if canonical(map[string]any{"a": copied}, true) != canonical(map[string]any{"a": listed}, true) {
+		problems = append(problems, "record approvals differ from the approvals in the ledger")
 	}
 	for j, a := range listed {
 		am := mapOf(a)

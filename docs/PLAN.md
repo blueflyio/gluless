@@ -78,8 +78,11 @@ Owner: refinery. Bead: hq-5sfao.
   run's verdict from its record and contract with no network; `prove --record`
   keeps the record and the bound IR. One canonical form now covers every
   digest, evidence included. Conformance gains the additive `verify/` family.
-- Next: hash-chained run ledger, so a record's evidence order and completeness
-  are themselves tamper-evident.
+- Hash-chained run ledger: each evidence item's `provenance.prev` links to the
+  one before it from a per-run genesis; `prove` prints `LEDGER_HEAD`, and
+  `verify --head` detects any dropped, inserted, reordered or re-sealed
+  evidence item or approval (approvals are ledger entries). Plan records and
+  wall time are outside the chain.
 
 ## Later
 

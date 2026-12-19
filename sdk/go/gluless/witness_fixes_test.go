@@ -154,7 +154,7 @@ func TestResumeRefusesUnversionedEvidence(t *testing.T) {
 }
 
 func TestEvidenceCarriesFormat(t *testing.T) {
-	ev := buildEvidence("state_observation", map[string]any{}, "U", "r", "c", "c@x", nil)
+	ev := buildEvidence("state_observation", map[string]any{}, "U", "r", "c", "c@x", "", nil)
 	if ev.Provenance["evidence_format"] != EvidenceFormat {
 		t.Fatalf("provenance %v", ev.Provenance)
 	}
@@ -184,7 +184,7 @@ func TestEvidenceIDRefusesUnprefixedDigests(t *testing.T) {
 func TestInvocationCannotOverwriteTheSource(t *testing.T) {
 	for _, k := range []string{"utility", "server", "kind"} {
 		mustPanic(t, "reserved or unknown", func() {
-			buildEvidence("state_observation", map[string]any{}, "U", "r", "c", "c@x", map[string]any{"step": 0, k: "x"})
+			buildEvidence("state_observation", map[string]any{}, "U", "r", "c", "c@x", "", map[string]any{"step": 0, k: "x"})
 		})
 	}
 }
@@ -242,5 +242,29 @@ func TestBudgetCeilingParsing(t *testing.T) {
 	}
 	if _, _, _, err := ParseBudget("budget spend ١٢"); err == nil {
 		t.Fatal("non-ASCII digits accepted")
+	}
+}
+
+// The LEDGER detail says whether verification was pinned; unpinned is weaker.
+func TestLedgerDetailNamesThePin(t *testing.T) {
+	c := loadCase(t, filepath.Join("..", "..", "..", "conformance", "v0.1", "verify", "satisfied-run-verifies.json"))
+	contract, vs := ContractFromValue(c["contract"])
+	if vs != nil {
+		t.Fatal(vs)
+	}
+	record := c["record"].(map[string]any)
+	detail := func(head string) string {
+		for _, ch := range VerifyHead(contract, record, head).Checks {
+			if ch.Name == "LEDGER" {
+				return ch.Detail
+			}
+		}
+		return ""
+	}
+	if d := detail(""); !strings.Contains(d, "unpinned") || !strings.Contains(d, "--head") {
+		t.Fatalf("unpinned detail %q", d)
+	}
+	if d := detail(strOf(record["ledger_head"])); !strings.HasSuffix(d, "(pinned)") {
+		t.Fatalf("pinned detail %q", d)
 	}
 }

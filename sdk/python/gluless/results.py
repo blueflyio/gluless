@@ -28,6 +28,10 @@ class Result:
     budget: Dict[str, Dict[str, int]] = field(default_factory=dict)
     #: Planning decisions (declared nondeterminism): menu offered, choice, digest. Never evidence.
     plan: List[Dict[str, Any]] = field(default_factory=list)
+    #: Digest of the run's last evidence: the head of its hash chain. Publish it
+    #: (bead metadata, a log) and `gluless verify --head` detects any rewrite of
+    #: evidence or approvals (plan records and wall time are outside the chain).
+    ledger_head: Optional[str] = None
 
     def __getitem__(self, item: str) -> Any:
         if item == "status" and self.status == "satisfied":
@@ -59,6 +63,7 @@ class ResultBuilder:
         approvals: Optional[List[Dict[str, Any]]] = None,
         budget: Optional[Dict[str, Dict[str, int]]] = None,
         plan: Optional[List[Dict[str, Any]]] = None,
+        ledger_head: Optional[str] = None,
     ) -> Result:
         # Convert LimitDecision objects to dictionaries
         limit_dicts = []
@@ -86,4 +91,5 @@ class ResultBuilder:
             approvals=list(approvals or []),
             budget=dict(budget or {}),
             plan=list(plan or []),
+            ledger_head=ledger_head,
         )
