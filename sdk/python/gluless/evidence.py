@@ -30,6 +30,23 @@ def evidence_digest(kind: str, claim: Dict[str, Any], source: Dict[str, Any], pr
     return ir.digest({"kind": kind, "claim": claim, "source": source, "provenance": provenance})
 
 
+_DIGEST_PREFIX = "sha256:"
+
+
+def evidence_id(digest: str) -> str:
+    """'evidence:' + the first 16 hex digits of a 'sha256:<64 hex>' digest. A
+    digest in any other shape is refused (both runtimes), never trimmed."""
+    hexpart = digest[len(_DIGEST_PREFIX):] if isinstance(digest, str) and digest.startswith(_DIGEST_PREFIX) else ""
+    if len(hexpart) != 64 or any(c not in "0123456789abcdef" for c in hexpart):
+        raise ValueError(f"not a sha256 digest: {digest!r}")
+    return f"evidence:{hexpart[:16]}"
+
+
+# Keys an invocation may add to an evidence source. `utility` and anything else
+# are owned by the builder: an invocation can never overwrite them.
+INVOCATION_KEYS = frozenset({"step", "inputs", "action"})
+
+
 class EvidenceBuilder:
     """
     Builds content-addressed Evidence (see `evidence_digest`). This is an
@@ -52,6 +69,9 @@ class EvidenceBuilder:
 
         source: Dict[str, Any] = {"utility": source_utility}
         if invocation is not None:
+            extra = set(invocation) - INVOCATION_KEYS
+            if extra:
+                raise ValueError(f"invocation keys {sorted(extra)} are reserved or unknown; allowed: {sorted(INVOCATION_KEYS)}")
             # The invocation this evidence stands for: {step, inputs, action}. With it
             # a verifier re-derives `action`, the digest an approval binds to.
             source.update(invocation)
@@ -65,10 +85,10 @@ class EvidenceBuilder:
             provenance["contract_ref"] = contract_ref
 
         digest = evidence_digest(kind, claim, source, provenance)
-        evidence_id = f"evidence:{digest.split(':', 1)[1][:16]}"
+        ev_id = evidence_id(digest)
 
         return Evidence(
-            id=evidence_id,
+            id=ev_id,
             kind=kind,
             claim=claim,
             source=source,

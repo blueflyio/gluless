@@ -143,6 +143,11 @@ def _cases():
     r["evidence"][-2]["claim"]["deploy"]["status"] = big
     yield "integer-above-2-53-goal-is-exact", "2**53+1 resealed where the goal wants 2**53.", equal, _reseal(r, equal)
 
+    # Reserved source keys: a source holds utility + the invocation keys, nothing else.
+    r = _run(allow)
+    r["evidence"][0]["source"]["server"] = "https://elsewhere.example"
+    yield "source-extra-key-fails-evidence", "An observation source with an undeclared key, resealed.", allow, _reseal(r, allow)
+
     # Spend is summed exactly: three calls of 2**62 pass no int64 ceiling.
     def costed(limits):
         c = _contract(limits)
