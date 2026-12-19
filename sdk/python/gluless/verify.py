@@ -59,13 +59,21 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from gluless import goals, ir, validate
-from gluless.evidence import EVIDENCE_FORMAT, evidence_digest, ledger_genesis
+from gluless.evidence import EVIDENCE_FORMAT, INVOCATION_KEYS, evidence_digest, evidence_id, ledger_genesis
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitEvaluator
 from gluless.models import IR_VERSION, Contract, UtilityType
 
 #: Evidence kinds that stand for one invocation each.
 _INVOCATION_KINDS = {"state_observation": "observation", "mutation_action": "mutation"}
 _APPROVAL_KEYS = {"contract", "action", "utility", "decision", "approver", "reason", "ir_version"}
+
+
+# Without a pinned head, LEDGER proves only that the record is internally one
+# chain: a forger who reseals every item and the record's own ledger_head passes.
+_UNPINNED = "unpinned: detects edits, drops and reorders, not a whole-record reseal; pass --head"
+
+# Every key an evidence source may hold: what the builder writes, nothing else.
+_SOURCE_KEYS = INVOCATION_KEYS | {"utility"}
 
 
 @dataclass
@@ -197,8 +205,11 @@ def _verify(contract: Contract, record: Any, report: Report, head: Optional[str]
             bad.append(f"#{i} evidence_format {prov.get('evidence_format')!r} is not {EVIDENCE_FORMAT!r}")
         elif ev["digest"] != digest:
             bad.append(f"#{i} digest {ev['digest']} != {digest}")
-        elif ev["id"] != f"evidence:{digest.split(':', 1)[1][:16]}":
+        elif ev["id"] != evidence_id(digest):
             bad.append(f"#{i} id {ev['id']} does not match its digest")
+        source_extra = set(ev["source"]) - _SOURCE_KEYS
+        if source_extra or not isinstance(ev["source"].get("utility"), str):
+            bad.append(f"#{i} source keys {sorted(ev['source'])} are not utility + {sorted(INVOCATION_KEYS)}")
         if prov.get("run") != run or prov.get("contract") != contract.id or prov.get("contract_ref") != ref:
             bad.append(f"#{i} provenance is not run={run} contract={ref}")
         by_digest[digest] = i
@@ -218,7 +229,7 @@ def _verify(contract: Contract, record: Any, report: Report, head: Optional[str]
         broken.append(f"record ledger_head {record.get('ledger_head')} is not the chain head {link}")
     if head is not None and head != link:
         broken.append(f"chain head {link} is not the pinned head {head}")
-    add("LEDGER", not broken, "; ".join(broken) if broken else f"head={link}" + (" (pinned)" if head else ""))
+    add("LEDGER", not broken, "; ".join(broken) if broken else f"head={link}" + (" (pinned)" if head else f" ({_UNPINNED})"))
 
     # AUTHORITY: every invocation shown by the evidence was permitted.
     utilities = {u.id: u for u in contract.utilities}

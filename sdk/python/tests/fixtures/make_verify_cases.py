@@ -153,6 +153,12 @@ def _cases():
     yield ("resealed-rewrite-fails-pinned-head", "Chain re-sealed after a drop; the head published at run end pins it.",
            allow, _reseal(r, allow), pinned)
 
+    # The same forgery with no pin VERIFIES: unpinned verification is weaker, by design.
+    r = _run(allow)
+    r["evidence"] = [e for e in r["evidence"] if e["kind"] != "mutation_action"]
+    yield ("resealed-rewrite-unpinned-verifies", "The same re-sealed drop with no head: unpinned verify cannot see it.",
+           allow, _reseal(r, allow))
+
     r = _run(gated, approve=True)
     yield "resumed-run-matches-pinned-head", "One chain across the approval wait.", gated, r, r["ledger_head"]
 
@@ -184,6 +190,11 @@ def _cases():
     r = _run(equal, done=big - 1)
     r["evidence"][-2]["claim"]["deploy"]["status"] = big
     yield "integer-above-2-53-goal-is-exact", "2**53+1 resealed where the goal wants 2**53.", equal, _reseal(r, equal)
+
+    # Reserved source keys: a source holds utility + the invocation keys, nothing else.
+    r = _run(allow)
+    r["evidence"][0]["source"]["server"] = "https://elsewhere.example"
+    yield "source-extra-key-fails-evidence", "An observation source with an undeclared key, resealed.", allow, _reseal(r, allow)
 
     # Spend is summed exactly: three calls of 2**62 pass no int64 ceiling.
     def costed(limits):

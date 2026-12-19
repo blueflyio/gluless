@@ -144,6 +144,8 @@ python3 -m gluless prove --contract pack/assets/contracts/services-healthy.glu \
   --openapi api/openapi.yaml --mock --record /tmp/gluless-runs
 python3 -m gluless verify --contract /tmp/gluless-runs/<run>.contract.json \
   --record /tmp/gluless-runs/<run>.json --head <LEDGER_HEAD printed by prove>
+# Without --head the LEDGER line says "unpinned": edits are caught, but a record
+# re-sealed end to end is not. Keep LEDGER_HEAD where the record's holder can't rewrite it.
 
 # Pack check: needs a live API, never the mock (an empty base_url exits 78)
 GLULESS_BASE_URL=http://127.0.0.1:8000/v0 ./pack/assets/scripts/checks/gluless-check

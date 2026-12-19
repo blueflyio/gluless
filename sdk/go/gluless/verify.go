@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"sort"
 	"strings"
 )
 
@@ -247,6 +248,22 @@ func VerifyHead(c *Contract, record map[string]any, head string) (rep Report) {
 		} else if strOf(ev["id"]) != evidenceID(digest) {
 			bad = append(bad, fmt.Sprintf("#%d id %s does not match its digest", i, strOf(ev["id"])))
 		}
+		src := mapOf(ev["source"])
+		_, utilStr := src["utility"].(string)
+		srcOK := utilStr
+		for k := range src {
+			if k != "utility" && !invocationKeys[k] {
+				srcOK = false
+			}
+		}
+		if !srcOK {
+			keys := make([]string, 0, len(src))
+			for k := range src {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			bad = append(bad, fmt.Sprintf("#%d source keys %v are not utility + [action inputs step]", i, keys))
+		}
 		if prov["run"] != run || prov["contract"] != c.ID || prov["contract_ref"] != ref {
 			bad = append(bad, fmt.Sprintf("#%d provenance is not run=%s contract=%s", i, run, ref))
 		}
@@ -286,7 +303,9 @@ func VerifyHead(c *Contract, record map[string]any, head string) (rep Report) {
 	case head != "":
 		add("LEDGER", true, "head="+link+" (pinned)")
 	default:
-		add("LEDGER", true, "head="+link)
+		// Unpinned, LEDGER proves only internal consistency: a forger who reseals
+		// every item and the record's own ledger_head passes.
+		add("LEDGER", true, "head="+link+" (unpinned: detects edits, drops and reorders, not a whole-record reseal; pass --head)")
 	}
 
 	// AUTHORITY: every invocation shown by the evidence was permitted.

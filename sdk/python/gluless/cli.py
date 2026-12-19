@@ -279,7 +279,8 @@ def _build_parser() -> argparse.ArgumentParser:
     verify_p.add_argument("--contract", required=True, help="Contract IR JSON (as `prove --record` writes it), or a .glu with --openapi")
     verify_p.add_argument("--record", required=True, help="Run record JSON (RunStore snapshot or Result)")
     verify_p.add_argument("--openapi", default="", help="Local OpenAPI file, only to bind a .glu contract")
-    verify_p.add_argument("--head", default="", help="Ledger head published when the run ended (`prove` prints LEDGER_HEAD)")
+    verify_p.add_argument("--head", default="", help="Ledger head published when the run ended (`prove` prints LEDGER_HEAD). Without it, "
+                          "verify cannot detect a record re-sealed end to end; the LEDGER line says unpinned")
     return parser
 
 

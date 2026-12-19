@@ -240,10 +240,42 @@ and the last digest is the run's `ledger_head`. With these, a run record can be
 re-judged offline by `gluless verify` (checks listed in
 `conformance/v0.1/README.md`); with the `ledger_head` published when the run
 ended (`--head`), a dropped, inserted, reordered or re-sealed evidence item or
-approval is detected. Plan records and recorded wall time sit outside the
+approval is detected. Pinned and unpinned verification are not equally strong.
+Without `--head`, verify proves only that the record is one consistent chain.
+It catches an edited, dropped or reordered item, but not a forger who re-seals
+every item and the record's own `ledger_head`. The LEDGER line then says
+`unpinned`, and the verdict is only as trustworthy as the record's custody.
+Publish `LEDGER_HEAD` somewhere the record's holder cannot rewrite, and verify
+against it. Plan records and recorded wall time sit outside the
 chain: plans are never proof, and wall time is self-reported. Digests make a record tamper-evident against
 its contract, not signed: that the observation is what the capability returned
 is still trusted.
+
+### Evidence format: version and legacy policy
+
+`provenance.evidence_format` names the rule that produced an evidence digest.
+It is separate from `ir_version`, which versions the contract schema.
+
+| Format | Written by | Digest rule |
+|---|---|---|
+| (no marker) | runtimes before `gluless verify` | legacy hex digest over the older evidence form |
+| `"2"` | #57 (offline verify, before the ledger) | same rule without `prev` |
+| `"3"` | this runtime | `sha256:` + IR canonical form over kind, claim, source, provenance; source = `utility` + `step`, `inputs`, `action`; provenance carries `prev` (hash chain) |
+
+Policy, in both runtimes:
+
+1. A runtime writes exactly one format, and every item it writes carries it.
+2. `verify` accepts only that format. Any other value, a missing marker, or a
+   non-string is an EVIDENCE failure. A legacy record is never re-hashed under
+   the new rule, because that would make an unverifiable record look verified.
+3. `resume` refuses a snapshot holding any other format with
+   `ApprovalBindingError`, before any I/O, and the run stays waiting. One
+   record never mixes formats.
+4. There is no migration. Converting a record means recomputing its digests,
+   which is exactly what a forger does. A legacy record stays a historical
+   artifact; to get a verifiable record, re-run the contract.
+5. Any change to what an evidence digest covers bumps the format in the same
+   change, with a conformance case showing that the previous format is refused.
 
 `Approval{ contract, action, utility, decision, approver, reason, ir_version }`
 is the approval record (`api/approval.schema.json`). `contract` is

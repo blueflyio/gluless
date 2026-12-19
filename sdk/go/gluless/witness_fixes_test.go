@@ -2,6 +2,7 @@ package gluless
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"net/http/httptest"
 	"path/filepath"
@@ -149,5 +150,58 @@ func TestEvidenceCarriesFormat(t *testing.T) {
 	ev := buildEvidence("state_observation", map[string]any{}, "U", "r", "c", "c@x", "", nil)
 	if ev.Provenance["evidence_format"] != EvidenceFormat {
 		t.Fatalf("provenance %v", ev.Provenance)
+	}
+}
+
+func mustPanic(t *testing.T, want string, f func()) {
+	t.Helper()
+	defer func() {
+		r := recover()
+		if r == nil || !strings.Contains(fmt.Sprint(r), want) {
+			t.Fatalf("panic %v, want %q", r, want)
+		}
+	}()
+	f()
+}
+
+// Same refusal as the reference runtime: no prefix, wrong length or case is not trimmed.
+func TestEvidenceIDRefusesUnprefixedDigests(t *testing.T) {
+	for _, d := range []string{strings.Repeat("0", 64), "sha256:" + strings.Repeat("A", 64), "sha256:" + strings.Repeat("0", 63), "md5:" + strings.Repeat("0", 64)} {
+		mustPanic(t, "not a sha256 digest", func() { evidenceID(d) })
+	}
+	if got := evidenceID("sha256:" + strings.Repeat("ab", 32)); got != "evidence:"+strings.Repeat("ab", 8) {
+		t.Fatal(got)
+	}
+}
+
+func TestInvocationCannotOverwriteTheSource(t *testing.T) {
+	for _, k := range []string{"utility", "server", "kind"} {
+		mustPanic(t, "reserved or unknown", func() {
+			buildEvidence("state_observation", map[string]any{}, "U", "r", "c", "c@x", "", map[string]any{"step": 0, k: "x"})
+		})
+	}
+}
+
+// The LEDGER detail says whether verification was pinned; unpinned is weaker.
+func TestLedgerDetailNamesThePin(t *testing.T) {
+	c := loadCase(t, filepath.Join("..", "..", "..", "conformance", "v0.1", "verify", "satisfied-run-verifies.json"))
+	contract, vs := ContractFromValue(c["contract"])
+	if vs != nil {
+		t.Fatal(vs)
+	}
+	record := c["record"].(map[string]any)
+	detail := func(head string) string {
+		for _, ch := range VerifyHead(contract, record, head).Checks {
+			if ch.Name == "LEDGER" {
+				return ch.Detail
+			}
+		}
+		return ""
+	}
+	if d := detail(""); !strings.Contains(d, "unpinned") || !strings.Contains(d, "--head") {
+		t.Fatalf("unpinned detail %q", d)
+	}
+	if d := detail(strOf(record["ledger_head"])); !strings.HasSuffix(d, "(pinned)") {
+		t.Fatalf("pinned detail %q", d)
 	}
 }

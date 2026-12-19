@@ -14,7 +14,7 @@ import pytest
 
 from gluless import ir
 from gluless.cli import EX_CONFIG, main
-from gluless.evidence import EVIDENCE_FORMAT, evidence_digest, ledger_genesis
+from gluless.evidence import EVIDENCE_FORMAT, EvidenceBuilder, evidence_digest, evidence_id, ledger_genesis
 from gluless.models import Approval, ApprovalDecision, Contract
 from gluless.runstore import MemoryRunStore
 from gluless.runtime import GluLessRuntime
@@ -341,3 +341,35 @@ def test_unversioned_evidence_is_refused_even_when_resealed():
     report = verify(contract, _reseal(record, contract))
     assert report.failed == ["EVIDENCE"], report.lines()
 
+
+
+@pytest.mark.parametrize("digest", ["0" * 64, "sha256:" + "A" * 64, "sha256:" + "0" * 63, "md5:" + "0" * 64, None])
+def test_evidence_id_refuses_a_digest_without_the_sha256_shape(digest):
+    with pytest.raises(ValueError, match="not a sha256 digest"):
+        evidence_id(digest)
+
+
+def test_evidence_id_takes_sixteen_hex_digits():
+    assert evidence_id("sha256:" + "ab" * 32) == "evidence:" + "ab" * 8
+
+
+@pytest.mark.parametrize("key", ["utility", "server", "kind"])
+def test_invocation_cannot_overwrite_or_extend_the_source(key):
+    with pytest.raises(ValueError, match="reserved or unknown"):
+        EvidenceBuilder.build("state_observation", {}, "Ops.deploy.get", "r1", "c", invocation={"step": 0, key: "x"})
+
+
+def test_source_with_an_undeclared_key_is_refused_even_when_resealed():
+    contract = _contract(["allow *"])
+    record = _run(contract)
+    record["evidence"][0]["source"]["server"] = "https://elsewhere.example"
+    assert verify(contract, _reseal(record, contract)).failed == ["EVIDENCE"]
+
+
+def test_ledger_line_says_whether_the_head_was_pinned():
+    contract = _contract(["allow *"])
+    record = _run(contract)
+    unpinned = [c for c in verify(contract, record).checks if c.name == "LEDGER"][0]
+    pinned = [c for c in verify(contract, record, head=record["ledger_head"]).checks if c.name == "LEDGER"][0]
+    assert "unpinned" in unpinned.detail and "--head" in unpinned.detail
+    assert pinned.detail.endswith("(pinned)")

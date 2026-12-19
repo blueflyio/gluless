@@ -1,6 +1,7 @@
 package gluless
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -27,6 +28,9 @@ const EvidenceFormat = "3"
 func buildEvidence(kind string, claim map[string]any, utility, runID, contractID, contractRef, prev string, invocation map[string]any) Evidence {
 	source := map[string]any{"utility": utility}
 	for k, v := range invocation {
+		if !invocationKeys[k] {
+			panic(fmt.Sprintf("invocation key %q is reserved or unknown; allowed: action, inputs, step", k))
+		}
 		source[k] = v
 	}
 	prov := map[string]string{"run": runID, "contract": contractID, "evidence_format": EvidenceFormat}
@@ -65,9 +69,31 @@ func evidenceDigest(kind string, claim, source map[string]any, prov map[string]s
 	return Digest(map[string]any{"kind": kind, "claim": claim, "source": source, "provenance": p})
 }
 
+// evidenceID is "evidence:" plus the first 16 hex digits of a
+// "sha256:<64 hex>" digest. Any other shape is refused (a panic: the runtime
+// only passes digests it computed), never trimmed, as in the reference runtime.
 func evidenceID(digest string) string {
-	return "evidence:" + strings.TrimPrefix(digest, "sha256:")[:16]
+	if !isSHA256Digest(digest) {
+		panic(fmt.Sprintf("not a sha256 digest: %q", digest))
+	}
+	return "evidence:" + digest[len("sha256:"):][:16]
 }
+
+func isSHA256Digest(d string) bool {
+	if !strings.HasPrefix(d, "sha256:") || len(d) != len("sha256:")+64 {
+		return false
+	}
+	for _, c := range d[len("sha256:"):] {
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// invocationKeys are the keys an invocation may add to an evidence source;
+// "utility" and anything else belong to the builder and are never overwritten.
+var invocationKeys = map[string]bool{"step": true, "inputs": true, "action": true}
 
 // ledgerGenesis is the prev of a run's first evidence: it binds the chain to
 // one run of one contract.
