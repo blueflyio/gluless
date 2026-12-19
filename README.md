@@ -119,7 +119,8 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | Limits (last match wins), approvals bound to the contract digest, budgets | Done |
 | Goal language, response validation, evidence policy | Done |
 | CLI `gluless prove` and pack check, run through the runtime | Done |
-| Conformance suite v0.1 (22 SACT, 25 DACT) | Done |
+| Offline proof check `gluless verify` (Python and Go `Verify`) | Done: re-derives a run's verdict from its record and the contract, no network; evidence and approvals form a hash-chained ledger whose head `prove` prints |
+| Conformance suite v0.1 (22 SACT, 27 DACT, VERIFY family) | Done |
 | Second runtime (Go, `sdk/go`) passing conformance v0.1 | Done (OpenAPI; refuses MCP and A2A before any call) |
 | Production run in Factory via `gluless-prove` (G2) | Waiting on the Factory deploy |
 
@@ -138,6 +139,14 @@ python3 -m gluless prove \
   --openapi api/openapi.yaml \
   --mock
 
+# Keep the run record, then re-check the proof later with no network
+python3 -m gluless prove --contract pack/assets/contracts/services-healthy.glu \
+  --openapi api/openapi.yaml --mock --record /tmp/gluless-runs
+python3 -m gluless verify --contract /tmp/gluless-runs/<run>.contract.json \
+  --record /tmp/gluless-runs/<run>.json --head <LEDGER_HEAD printed by prove>
+# Without --head the LEDGER line says "unpinned": edits are caught, but a record
+# re-sealed end to end is not. Keep LEDGER_HEAD where the record's holder can't rewrite it.
+
 # Pack check: needs a live API, never the mock (an empty base_url exits 78)
 GLULESS_BASE_URL=http://127.0.0.1:8000/v0 ./pack/assets/scripts/checks/gluless-check
 
@@ -147,7 +156,7 @@ cd sdk/python && python3 -m pytest
 cd sdk/go && go test ./...
 ```
 
-- Only CLI subcommand today: **`prove`**.
+- CLI subcommands: **`prove`** (judge the world now) and **`verify`** (re-check a recorded proof offline; prints one `CHECK=PASS|FAIL` line per check, then `VERIFIED=YES|NO`; exit `0` verified, `1` not, `78` misconfigured).
 - Parse in code: `from gluless import parse, parse_file`.
 - `--mock` → ephemeral all-healthy Monitoring demo mock. Never implied: an empty `--base-url` exits 78.
 - Live API: `GLULESS_BASE_URL` / `--base-url`.

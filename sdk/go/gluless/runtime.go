@@ -1,6 +1,7 @@
 package gluless
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,7 +15,7 @@ import (
 //
 // Deterministic ownership lives here (limits, budgets, evidence, results).
 // Planning is trivial on purpose: the first read utility observes, the first
-// mutation utility is proposed. A planner replaces that later without
+// permitted mutation utility is proposed. A planner replaces that later without
 // changing the authority path.
 
 // Options configure one run or resume.
@@ -43,6 +44,10 @@ type Result struct {
 	PendingApproval map[string]any       `json:"pending_approval"`
 	Approvals       []map[string]any     `json:"approvals"`
 	Budget          map[string]BudgetUse `json:"budget"`
+	// LedgerHead is the digest of the run's last evidence: the head of its
+	// hash chain. Publish it and VerifyHead detects any rewrite of evidence or
+	// approvals (plan records and wall time are outside the chain).
+	LedgerHead string `json:"ledger_head"`
 }
 
 // ApprovalBindingError is an approval that does not bind to this run's exact
@@ -84,6 +89,7 @@ func (r *Runtime) result(status, details string, failure string, pending map[str
 		Invocations: r.invocations, LimitDecisions: r.decisions, Evidence: r.evidence,
 		FinalState: deepCopy(r.world).(map[string]any), ContractRef: r.ref,
 		PendingApproval: pending, Approvals: r.approvals, Budget: map[string]BudgetUse{},
+		LedgerHead: r.ledgerHead(),
 	}
 	if failure != "" {
 		res.Failure = &failure
@@ -122,8 +128,16 @@ func (r *Runtime) snapshot(status string, step int, pending map[string]any) map[
 	return map[string]any{
 		"run_id": r.runID, "contract_ref": r.ref, "status": status, "step": step, "pending": p,
 		"world_state": r.world, "invocations": inv, "limit_decisions": dec, "evidence": ev,
-		"approvals": ap, "budget": budget,
+		"approvals": ap, "budget": budget, "ledger_head": r.ledgerHead(),
 	}
+}
+
+// ledgerHead is the digest of the latest evidence, or the run's genesis.
+func (r *Runtime) ledgerHead() string {
+	if n := len(r.evidence); n > 0 {
+		return r.evidence[n-1].Digest
+	}
+	return ledgerGenesis(r.ref, r.runID)
 }
 
 func asMaps(v any) []map[string]any {
@@ -183,6 +197,13 @@ func (r *Runtime) actionDigest(kind string, step int, u *Utility, inputs map[str
 	})
 }
 
+// invocation is step, inputs and action digest of one invocation, recorded in
+// its evidence source so a verifier can re-derive what an approval binds to.
+func (r *Runtime) invocation(kind string, step int, u *Utility, opt *Options) map[string]any {
+	in := inputsFor(opt, u.ID)
+	return map[string]any{"step": step, "inputs": in, "action": r.actionDigest(kind, step, u, in)}
+}
+
 func inputsFor(opt *Options, id string) map[string]any {
 	if in := opt.Inputs[id]; in != nil {
 		return in
@@ -235,13 +256,19 @@ func (r *Runtime) Resume(a Approval, opt Options) (*Result, error) {
 	if a.Decision != "approved" && a.Decision != "denied" {
 		return nil, &ApprovalBindingError{fmt.Sprintf("approval decision '%s' is neither approved nor denied", a.Decision)}
 	}
+	if err := r.resumeGate(state); err != nil {
+		return nil, err
+	}
 	if err := r.restore(state); err != nil {
 		return nil, err
 	}
 	model := a.Model()
 	model["digest"] = Digest(a.Model())
 	r.approvals = append(r.approvals, model)
-	n, _ := toNumber(state["step"])
+	// The approval joins the ledger, so a pinned head covers it too.
+	r.evidence = append(r.evidence, buildEvidence("approval", deepCopy(model).(map[string]any), a.Utility,
+		r.runID, r.contract.ID, r.ref, r.ledgerHead(), nil))
+	n, _ := toInt64(state["step"])
 	step := int(n)
 
 	if a.Decision != "approved" {
@@ -423,7 +450,7 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 				}
 			}
 			r.evidence = append(r.evidence, buildEvidence("state_observation", deepCopy(r.world).(map[string]any),
-				reads[0].ID, r.runID, r.contract.ID, r.ref))
+				reads[0].ID, r.runID, r.contract.ID, r.ref, r.ledgerHead(), r.invocation("observation", step, reads[0], opt)))
 			observedSinceMutation = true
 			valid, _ := r.invocations[len(r.invocations)-1]["response_valid"].(bool)
 			checked, _ := r.invocations[len(r.invocations)-1]["response_schema_checked"].(bool)
@@ -450,8 +477,10 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 			}
 			checks, unmet := r.checkEvidence(lastObservation)
 			r.evidence = append(r.evidence, buildEvidence("evidence_check",
-				map[string]any{"observation": lastObservation["evidence"], "requirements": checks},
-				strOf(lastObservation["utility"]), r.runID, r.contract.ID, r.ref))
+				// The response facts the assertions read travel with the check, so
+				// Verify can re-judge them offline.
+				map[string]any{"observation": lastObservation["evidence"], "response": lastObservation, "requirements": checks},
+				strOf(lastObservation["utility"]), r.runID, r.contract.ID, r.ref, r.ledgerHead(), nil))
 			if len(unmet) > 0 {
 				return failed(fmt.Errorf("Goals hold but the evidence policy is unmet: %v", unmet))
 			}
@@ -462,11 +491,19 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 			break
 		}
 
-		// Propose (trivial planner).
+		// Propose: the first mutation the Limits permit (allow or approval). A
+		// denied utility is never a valid next action; when none is permitted the
+		// first is authorized anyway so the Limit that denies it ends the run.
 		if len(mutations) == 0 {
 			return failed(errors.New("No mutation utilities available to resolve unsatisfied goals."))
 		}
 		proposed := mutations[0]
+		for _, m := range mutations {
+			if e := Evaluate(r.contract, m).Effect; e == EffectAllow || e == EffectApproval {
+				proposed = m
+				break
+			}
+		}
 
 		// Authorize: deterministic; no mode overrides the decision.
 		pending, err := authorize(proposed, "mutation", step)
@@ -485,7 +522,7 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 		observedSinceMutation = false
 		r.evidence = append(r.evidence, buildEvidence("mutation_action",
 			map[string]any{"utility": proposed.ID, "status_code": res.status, "response": res.body},
-			proposed.ID, r.runID, r.contract.ID, r.ref))
+			proposed.ID, r.runID, r.contract.ID, r.ref, r.ledgerHead(), r.invocation("mutation", step, proposed, opt)))
 	}
 	return failed(errors.New("Max steps reached without goal satisfaction."))
 }
@@ -519,4 +556,50 @@ func (r *Runtime) checkEvidence(observation map[string]any) ([]any, []string) {
 		}
 	}
 	return checks, unmet
+}
+
+// resumeGate refuses, before any I/O, a snapshot this runtime cannot continue
+// as one record: evidence that is not a list of items in this runtime's
+// evidence format, or a step or budget counter that is not an integer.
+func (r *Runtime) resumeGate(state map[string]any) error {
+	items, ok := state["evidence"].([]any)
+	if !ok {
+		return &ApprovalBindingError{fmt.Sprintf("run '%s' has no evidence list; it cannot be resumed. Re-run the contract.", r.runID)}
+	}
+	for _, item := range items {
+		e, _ := item.(map[string]any)
+		p, _ := e["provenance"].(map[string]any)
+		if f, isStr := p["evidence_format"].(string); !isStr || f != EvidenceFormat {
+			return &ApprovalBindingError{fmt.Sprintf("run '%s' was recorded in evidence format %v; this runtime writes format %s and will not mix them in one record. Re-run the contract.", r.runID, p["evidence_format"], EvidenceFormat)}
+		}
+	}
+	counters := []any{state["step"]}
+	if b, isMap := state["budget"].(map[string]any); isMap {
+		for _, k := range []string{"calls", "spend", "elapsed_ms"} {
+			if v, has := b[k]; has {
+				counters = append(counters, v)
+			}
+		}
+	} else if state["budget"] != nil {
+		counters = append(counters, state["budget"])
+	}
+	for _, v := range counters {
+		if !isJSONInt(v) {
+			return &ApprovalBindingError{fmt.Sprintf("run '%s' has a step or budget counter that is not an integer: %v", r.runID, v)}
+		}
+	}
+	return nil
+}
+
+// isJSONInt is an integer as the reference runtime's json.loads yields one:
+// an integer literal, never a float, string, boolean or null.
+func isJSONInt(v any) bool {
+	switch x := v.(type) {
+	case json.Number:
+		n, ok := parsePyNum(string(x))
+		return ok && n.isInt
+	case int, int64:
+		return true
+	}
+	return false
 }

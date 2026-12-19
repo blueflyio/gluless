@@ -3,9 +3,10 @@
     Observe -> Evaluate Goal -> Propose -> Authorize -> Execute -> Observe ...
 
 Deterministic ownership lives here (limits, evidence, results, events).
-Planning is currently trivial: the first READ utility observes, the first
-MUTATION utility is proposed. A planner interface replaces that later without
-changing the authority path.
+The first READ utility observes. Which MUTATION runs next is a planner's
+choice (gluless.planner), made from a menu of actions the Limits permit and
+re-authorized here before anything is sent. Planners are replaceable without
+changing the contract or the authority path.
 """
 import dataclasses
 import json
@@ -32,9 +33,10 @@ from gluless import goals, ir, validate
 from gluless import responses as response_validation
 from gluless.bindings import UtilityResolver
 from gluless.budgets import BudgetAccount, BudgetExceededError
-from gluless.evidence import Evidence, EvidenceBuilder
+from gluless.evidence import EVIDENCE_FORMAT, Evidence, EvidenceBuilder, ledger_genesis
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitDecision, LimitEvaluator
 from gluless.models import Approval, ApprovalDecision, Contract, Goal, Utility, UtilityType
+from gluless.planner import FirstPlanner, Planner, PlannerError, PlanView, build_menu
 from gluless.results import Result, ResultBuilder
 from gluless.runstore import RunStore
 
@@ -80,6 +82,7 @@ class GluLessRuntime:
         thread_id: str = "default-thread",
         run_id: str = "default-run",
         clock: Callable[[], float] = time.monotonic,
+        planner: Optional[Planner] = None,
     ):
         self.contract = contract
         self.on_event = on_event
@@ -93,6 +96,9 @@ class GluLessRuntime:
         self.contract_ref = ir.contract_id_ref(contract)
         self.clock = clock
         self.budget: Optional[BudgetAccount] = None
+        self.planner: Planner = planner or FirstPlanner()
+        #: Every planning decision: what was offered, what was chosen, and its digest.
+        self.plan: List[Dict[str, Any]] = []
 
     # ------------------------------------------------------------------ events
     def _emit(self, event: BaseEvent) -> None:
@@ -196,6 +202,8 @@ class GluLessRuntime:
             pending_approval=pending,
             approvals=self.approvals,
             budget=self.budget.report() if self.budget is not None else {},
+            plan=self.plan,
+            ledger_head=self._ledger_head(),
         )
 
     def _finish(self, result: Result) -> Result:
@@ -218,6 +226,8 @@ class GluLessRuntime:
             "evidence": [dataclasses.asdict(e) for e in self.evidence_list],
             "approvals": self.approvals,
             "budget": self.budget.to_state() if self.budget is not None else {},
+            "plan": self.plan,
+            "ledger_head": self._ledger_head(),
         }
 
     def _restore(self, state: Dict[str, Any]) -> None:
@@ -228,6 +238,18 @@ class GluLessRuntime:
         self.approvals = list(state["approvals"])
         self.budget = BudgetAccount.for_contract(self.contract, self.clock)
         self.budget.restore(state.get("budget") or {})
+        self.plan = list(state.get("plan") or [])
+
+    def _ledger_head(self) -> str:
+        """Digest of the run's latest evidence, or its genesis: the next item's `prev`."""
+        if self.evidence_list:
+            return self.evidence_list[-1].digest
+        return ledger_genesis(self.contract_ref, self.run_id)
+
+    def _invocation(self, kind: str, step: int, utility: Utility, inputs_map: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+        """step, inputs and action digest of one invocation, recorded in its evidence source."""
+        inputs = inputs_map.get(utility.id, {})
+        return {"step": step, "inputs": inputs, "action": self._action_digest(kind, step, utility, inputs)}
 
     def _action_digest(self, kind: str, step: int, utility: Utility, inputs: Dict[str, Any]) -> str:
         """Digest of one exact proposed action: contract, run, step, utility and inputs."""
@@ -265,6 +287,7 @@ class GluLessRuntime:
         """
         self.world_state = dict(initial_state)
         self.budget = None  # a fresh run starts a fresh account
+        self.plan = []
         return self._run(
             0, None, server_url, utility_inputs, response_transformer, max_steps, headers, run_store, server_headers
         )
@@ -302,8 +325,40 @@ class GluLessRuntime:
         if approval.action != pending["action"]:
             raise ApprovalBindingError("approval is bound to another action")
 
+        if not isinstance(state.get("evidence"), list):
+            raise ApprovalBindingError(f"run '{self.run_id}' has no evidence list; it cannot be resumed. Re-run the contract.")
+        budget = state.get("budget")
+        counters = [state.get("step")]
+        if isinstance(budget, dict):
+            counters += [budget[k] for k in ("calls", "spend", "elapsed_ms") if k in budget]
+        elif budget is not None:
+            counters.append(budget)
+        for value in counters:
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise ApprovalBindingError(
+                    f"run '{self.run_id}' has a step or budget counter that is not an integer: {value!r}")
+        for item in state["evidence"]:
+            prov = item.get("provenance") if isinstance(item, dict) else None
+            found = prov.get("evidence_format") if isinstance(prov, dict) else None
+            if found != EVIDENCE_FORMAT:  # exact: the string the runtime writes, nothing coerced
+                raise ApprovalBindingError(
+                    f"run '{self.run_id}' was recorded in evidence format {found!r}; this runtime writes "
+                    f"format {EVIDENCE_FORMAT!r} and will not mix them in one record. Re-run the contract.")
         self._restore(state)
-        self.approvals.append({**approval.model_dump(mode="json"), "digest": ir.digest(approval)})
+        record = {**approval.model_dump(mode="json"), "digest": ir.digest(approval)}
+        self.approvals.append(record)
+        # The approval joins the ledger, so a pinned head covers it too.
+        self.evidence_list.append(
+            EvidenceBuilder.build(
+                kind="approval",
+                claim=record,
+                source_utility=approval.utility,
+                run_id=self.run_id,
+                contract_id=self.contract.id,
+                contract_ref=self.contract_ref,
+                prev=self._ledger_head(),
+            )
+        )
         step = int(state["step"])
 
         if approval.decision != ApprovalDecision.APPROVED:
@@ -424,6 +479,43 @@ class GluLessRuntime:
                 raise LimitViolationError(decision.reason)
             return None
 
+        def propose(step: int) -> Utility:
+            """Ask the planner for the next valid action. When the Limits permit
+            no mutation, return the first one so authorize() blocks on the Limit
+            that denies it: the deny, not the planner, ends the run."""
+            unmet = tuple(
+                (g.id, g.expression) for g in self.contract.goals if not self.evaluate_goal(self.world_state, g)
+            )
+            history = tuple(i["utility"] for i in self.invocations if i.get("type") == "mutation")
+            menu = build_menu(self.contract, mutations, lambda u: evaluator.evaluate(u).effect, unmet, history)
+            if not menu:
+                return mutations[0]
+            view = PlanView(
+                contract_ref=self.contract_ref,
+                step=step,
+                state=json.loads(json.dumps(self.world_state)),
+                unmet_goals=unmet,
+                menu=menu,
+                history=history,
+            )
+            proposal = self.planner.propose(view)
+            record = {
+                "step": step,
+                "planner": getattr(self.planner, "name", type(self.planner).__name__),
+                "unmet_goals": [g for g, _ in unmet],
+                "menu": [c.summary() for c in menu],
+                "choice": proposal.utility if proposal else None,
+                "rationale": proposal.rationale if proposal else "",
+            }
+            record["digest"] = ir.digest({"contract": self.contract_ref, "run": self.run_id, **record})
+            self.plan.append(record)
+            if proposal is None:
+                raise GoalUnsatisfiableError(f"Planner '{record['planner']}' proposed no action for unmet goals {record['unmet_goals']}")
+            chosen = {c.utility.id: c.utility for c in menu}.get(proposal.utility)
+            if chosen is None:
+                raise PlannerError(f"Planner proposed '{proposal.utility}', which is not a permitted action; nothing was sent")
+            return chosen
+
         def wait(pending: Dict[str, Any]) -> Result:
             persist("waiting_for_approval", pending)
             return self._finish(self._result("waiting_for_approval", pending["reason"], pending=pending))
@@ -456,9 +548,11 @@ class GluLessRuntime:
                             kind="state_observation",
                             claim=self.world_state.copy(),
                             source_utility=reads[0].id,
+                            invocation=self._invocation("observation", step, reads[0], inputs_map),
                             run_id=self.run_id,
                             contract_id=self.contract.id,
                             contract_ref=self.contract_ref,
+                            prev=self._ledger_head(),
                         )
                     )
                     observed_since_mutation = True
@@ -493,11 +587,18 @@ class GluLessRuntime:
                     self.evidence_list.append(
                         EvidenceBuilder.build(
                             kind="evidence_check",
-                            claim={"observation": last_observation["evidence"], "requirements": checks},
+                            # The response facts the assertions read travel with the
+                            # check, so `gluless verify` can re-judge them offline.
+                            claim={
+                                "observation": last_observation["evidence"],
+                                "response": last_observation,
+                                "requirements": checks,
+                            },
                             source_utility=last_observation["utility"],
                             run_id=self.run_id,
                             contract_id=self.contract.id,
                             contract_ref=self.contract_ref,
+                            prev=self._ledger_head(),
                         )
                     )
                     self._step("evidence.evaluate", False)
@@ -509,11 +610,11 @@ class GluLessRuntime:
                 if step == max_steps:
                     break
 
-                # Propose
+                # Propose (the planner chooses from what the Limits permit)
                 self._step("action.propose", True)
                 if not mutations:
                     raise GoalUnsatisfiableError("No mutation utilities available to resolve unsatisfied goals.")
-                proposed = mutations[0]
+                proposed = propose(step)
                 self._step("action.propose", False)
 
                 # Authorize (deterministic; no mode overrides the decision)
@@ -535,9 +636,11 @@ class GluLessRuntime:
                         kind="mutation_action",
                         claim={"utility": proposed.id, "status_code": res.get("status_code"), "response": res.get("body")},
                         source_utility=proposed.id,
+                        invocation=self._invocation("mutation", step, proposed, inputs_map),
                         run_id=self.run_id,
                         contract_id=self.contract.id,
                         contract_ref=self.contract_ref,
+                        prev=self._ledger_head(),
                     )
                 )
 

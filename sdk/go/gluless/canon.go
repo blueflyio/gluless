@@ -17,8 +17,9 @@ import (
 
 // canonical serializes a JSON value the way Python's json.dumps does with
 // sort_keys=True. compact selects separators (",", ":") with non-ASCII kept
-// (the IR digest rule); otherwise (", ", ": ") with ASCII escaping (the
-// evidence digest rule). Byte-for-byte agreement with the reference runtime
+// (the IR canonical form behind every digest: contracts, approvals, actions,
+// plans, evidence); otherwise (", ", ": ") with ASCII escaping (json.dumps
+// defaults, for wire bodies and files). Byte-for-byte agreement with the reference runtime
 // is what lets a contract reference or an approval cross runtimes.
 func canonical(v any, compact bool) string {
 	var b strings.Builder
@@ -197,23 +198,33 @@ func decodeJSON(data []byte) (any, error) {
 	if dec.More() {
 		return nil, fmt.Errorf("trailing data after JSON value")
 	}
+	if !intDigitsOK(v) {
+		return nil, fmt.Errorf("integer literal longer than %d digits", maxIntDigits)
+	}
 	return v, nil
 }
 
-// toNumber reports a JSON number as float64; booleans are never numbers.
-func toNumber(v any) (float64, bool) {
+// intDigitsOK mirrors CPython's json.loads, which refuses integer literals
+// longer than maxIntDigits digits.
+func intDigitsOK(v any) bool {
 	switch x := v.(type) {
 	case json.Number:
-		f, err := x.Float64()
-		return f, err == nil
-	case float64:
-		return x, true
-	case int:
-		return float64(x), true
-	case int64:
-		return float64(x), true
+		s := string(x)
+		return strings.ContainsAny(s, ".eE") || len(strings.TrimLeft(s, "-")) <= maxIntDigits
+	case []any:
+		for _, e := range x {
+			if !intDigitsOK(e) {
+				return false
+			}
+		}
+	case map[string]any:
+		for _, e := range x {
+			if !intDigitsOK(e) {
+				return false
+			}
+		}
 	}
-	return 0, false
+	return true
 }
 
 // deepCopy returns an independent copy of a decoded JSON value.

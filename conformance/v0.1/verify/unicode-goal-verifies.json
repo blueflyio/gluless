@@ -1,0 +1,268 @@
+{
+  "contract": {
+    "evidence_policy": {
+      "required": null
+    },
+    "evidence_requirements": [],
+    "goals": [
+      {
+        "description": null,
+        "expression": "deploy.status == \"dóne ✓\"",
+        "id": "g0",
+        "version": "1.0.0"
+      }
+    ],
+    "id": "c.verify",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "allow *",
+        "description": null,
+        "id": "l0",
+        "version": "1.0.0"
+      }
+    ],
+    "utilities": [
+      {
+        "auth": [],
+        "cost": null,
+        "description": "read",
+        "id": "Ops.deploy.get",
+        "name": "deploy.get",
+        "namespace": "Ops",
+        "provenance": {},
+        "side_effects": "read",
+        "transport": {
+          "deprecated": false,
+          "method": "GET",
+          "parameters": [],
+          "path": "/deploy",
+          "request_body": null,
+          "responses": {},
+          "servers": [],
+          "type": "openapi"
+        },
+        "type": "read",
+        "version": "0.0.0"
+      },
+      {
+        "auth": [],
+        "cost": null,
+        "description": "start",
+        "id": "Ops.deploy.start",
+        "name": "deploy.start",
+        "namespace": "Ops",
+        "provenance": {},
+        "side_effects": "update",
+        "transport": {
+          "deprecated": false,
+          "method": "POST",
+          "parameters": [],
+          "path": "/deploy",
+          "request_body": null,
+          "responses": {},
+          "servers": [],
+          "type": "openapi"
+        },
+        "type": "mutation",
+        "version": "0.0.0"
+      }
+    ]
+  },
+  "description": "Canonical form keeps non-ASCII and quotes byte-identical.",
+  "expect": {
+    "failed": [],
+    "verified": true
+  },
+  "name": "unicode-goal-verifies",
+  "record": {
+    "approvals": [],
+    "budget": {
+      "calls": 3,
+      "elapsed_ms": 0,
+      "spend": 0
+    },
+    "contract_ref": "c.verify@sha256:1bbcedb3bcaca0b54635da939dd04b86c0fc2068ee2f2e1345c4f49a9a2585e0",
+    "evidence": [
+      {
+        "claim": {},
+        "digest": "sha256:ac6ac5a5e0226c2ad2d86c59ca90b4a2da0bb7ec222cdad4d5a4598df3c194ab",
+        "id": "evidence:ac6ac5a5e0226c2a",
+        "kind": "state_observation",
+        "observed_at": "2026-12-19T22:03:44Z",
+        "provenance": {
+          "contract": "c.verify",
+          "contract_ref": "c.verify@sha256:1bbcedb3bcaca0b54635da939dd04b86c0fc2068ee2f2e1345c4f49a9a2585e0",
+          "evidence_format": "3",
+          "prev": "sha256:ddcf0db792dc82f4a3f47a7fefddd73a1ca8b8022a0213cb370807363ea45392",
+          "run": "r1"
+        },
+        "source": {
+          "action": "sha256:4214faba1819f012a320a5e45cf2ae0c0ca518b96469d74ea14440ad53f4ce21",
+          "inputs": {},
+          "step": 0,
+          "utility": "Ops.deploy.get"
+        }
+      },
+      {
+        "claim": {
+          "response": {
+            "deploy": {
+              "status": "dóne ✓"
+            }
+          },
+          "status_code": 200,
+          "utility": "Ops.deploy.start"
+        },
+        "digest": "sha256:8bb44f413a5f45529141cc97a892bc1f6257c44a636ff5df31022cd22f1df45f",
+        "id": "evidence:8bb44f413a5f4552",
+        "kind": "mutation_action",
+        "observed_at": "2026-12-19T22:03:44Z",
+        "provenance": {
+          "contract": "c.verify",
+          "contract_ref": "c.verify@sha256:1bbcedb3bcaca0b54635da939dd04b86c0fc2068ee2f2e1345c4f49a9a2585e0",
+          "evidence_format": "3",
+          "prev": "sha256:ac6ac5a5e0226c2ad2d86c59ca90b4a2da0bb7ec222cdad4d5a4598df3c194ab",
+          "run": "r1"
+        },
+        "source": {
+          "action": "sha256:1c992a9eda112e57c7873a5504efd9fcd7bf245267d4b7dd540c9c87de723f5d",
+          "inputs": {
+            "ref": "v1"
+          },
+          "step": 0,
+          "utility": "Ops.deploy.start"
+        }
+      },
+      {
+        "claim": {
+          "deploy": {
+            "status": "dóne ✓"
+          }
+        },
+        "digest": "sha256:5a3f07442a5afe6f583b2b55b0d9bbe3da17271de9df49adc92c7b94c1c76b4f",
+        "id": "evidence:5a3f07442a5afe6f",
+        "kind": "state_observation",
+        "observed_at": "2026-12-19T22:03:44Z",
+        "provenance": {
+          "contract": "c.verify",
+          "contract_ref": "c.verify@sha256:1bbcedb3bcaca0b54635da939dd04b86c0fc2068ee2f2e1345c4f49a9a2585e0",
+          "evidence_format": "3",
+          "prev": "sha256:8bb44f413a5f45529141cc97a892bc1f6257c44a636ff5df31022cd22f1df45f",
+          "run": "r1"
+        },
+        "source": {
+          "action": "sha256:18cb7fa6a0589c325dac92aa1b9cb172bce0158cfefa9bd895f3e309f74f36ee",
+          "inputs": {},
+          "step": 1,
+          "utility": "Ops.deploy.get"
+        }
+      },
+      {
+        "claim": {
+          "observation": "sha256:5a3f07442a5afe6f583b2b55b0d9bbe3da17271de9df49adc92c7b94c1c76b4f",
+          "requirements": [],
+          "response": {
+            "evidence": "sha256:5a3f07442a5afe6f583b2b55b0d9bbe3da17271de9df49adc92c7b94c1c76b4f",
+            "schema": {
+              "valid": false
+            },
+            "status": 200,
+            "utility": "Ops.deploy.get"
+          }
+        },
+        "digest": "sha256:d6f35a75f764fb0518353002378b45fea28c52c7a5e93952e22a6136db98dc1f",
+        "id": "evidence:d6f35a75f764fb05",
+        "kind": "evidence_check",
+        "observed_at": "2026-12-19T22:03:44Z",
+        "provenance": {
+          "contract": "c.verify",
+          "contract_ref": "c.verify@sha256:1bbcedb3bcaca0b54635da939dd04b86c0fc2068ee2f2e1345c4f49a9a2585e0",
+          "evidence_format": "3",
+          "prev": "sha256:5a3f07442a5afe6f583b2b55b0d9bbe3da17271de9df49adc92c7b94c1c76b4f",
+          "run": "r1"
+        },
+        "source": {
+          "utility": "Ops.deploy.get"
+        }
+      }
+    ],
+    "invocations": [
+      {
+        "method": "GET",
+        "path": "/deploy",
+        "status_code": 200,
+        "type": "observation",
+        "utility": "Ops.deploy.get"
+      },
+      {
+        "method": "POST",
+        "path": "/deploy",
+        "status_code": 200,
+        "type": "mutation",
+        "utility": "Ops.deploy.start"
+      },
+      {
+        "method": "GET",
+        "path": "/deploy",
+        "status_code": 200,
+        "type": "observation",
+        "utility": "Ops.deploy.get"
+      }
+    ],
+    "ledger_head": "sha256:d6f35a75f764fb0518353002378b45fea28c52c7a5e93952e22a6136db98dc1f",
+    "limit_decisions": [
+      {
+        "constraints": [],
+        "effect": "allow",
+        "limit_id": "l0",
+        "reason": "Allowed by limit 'l0' (allow *)",
+        "utility": "Ops.deploy.get"
+      },
+      {
+        "constraints": [],
+        "effect": "allow",
+        "limit_id": "l0",
+        "reason": "Allowed by limit 'l0' (allow *)",
+        "utility": "Ops.deploy.start"
+      },
+      {
+        "constraints": [],
+        "effect": "allow",
+        "limit_id": "l0",
+        "reason": "Allowed by limit 'l0' (allow *)",
+        "utility": "Ops.deploy.get"
+      }
+    ],
+    "pending": null,
+    "plan": [
+      {
+        "choice": "Ops.deploy.start",
+        "digest": "sha256:4716799a1baa890a6e2c11e79a12b040aed66a6f7884b852203547a3cbdd3dc4",
+        "menu": [
+          {
+            "authority": "allow",
+            "relevance": 0,
+            "side_effects": "update",
+            "tried": 0,
+            "utility": "Ops.deploy.start"
+          }
+        ],
+        "planner": "first",
+        "rationale": "first permitted mutation in declaration order",
+        "step": 0,
+        "unmet_goals": [
+          "g0"
+        ]
+      }
+    ],
+    "run_id": "r1",
+    "status": "satisfied",
+    "step": 1,
+    "world_state": {
+      "deploy": {
+        "status": "dóne ✓"
+      }
+    }
+  }
+}

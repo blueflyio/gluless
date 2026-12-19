@@ -118,7 +118,7 @@ func (s *scriptedServer) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		body = s.world
 	}
 	status := 200
-	if n, ok := toNumber(route["status"]); ok {
+	if n, ok := toInt64(route["status"]); ok {
 		status = int(n)
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -232,6 +232,15 @@ func TestDACT(t *testing.T) {
 					t.Fatalf("DACT violation: sent without authority: %s", call)
 				}
 			}
+
+			// Offline proof: a satisfied run's persisted record re-verifies
+			// against the contract; any other ending never verifies.
+			if record, err := store.Load(runID); err == nil && record != nil {
+				rep := Verify(contract, record)
+				if rep.Verified() != (record["status"] == "satisfied") {
+					t.Fatalf("verify disagrees with status %v: %v", record["status"], rep.Lines())
+				}
+			}
 		})
 	}
 }
@@ -241,4 +250,32 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// TestVerify runs conformance/v0.1/verify: records produced by the reference
+// runtime (some edited or re-sealed) must reach the same verdict here, failing
+// exactly the named checks. Every digest in them is re-derived in Go.
+func TestVerify(t *testing.T) {
+	for _, path := range cases(t, "verify") {
+		name := strings.TrimSuffix(filepath.Base(path), ".json")
+		t.Run(name, func(t *testing.T) {
+			c := loadCase(t, path)
+			contract, violations := ContractFromValue(c["contract"])
+			if violations != nil {
+				t.Fatalf("case contract does not decode: %v", violations)
+			}
+			expect := c["expect"].(map[string]any)
+			rep := VerifyHead(contract, c["record"].(map[string]any), strOf(c["head"]))
+			if rep.Verified() != expect["verified"] {
+				t.Fatalf("verified %v, want %v: %v", rep.Verified(), expect["verified"], rep.Lines())
+			}
+			want := []string{}
+			for _, f := range expect["failed"].([]any) {
+				want = append(want, f.(string))
+			}
+			if got := rep.Failed(); !reflect.DeepEqual(got, want) {
+				t.Fatalf("failed %v, want %v: %v", got, want, rep.Lines())
+			}
+		})
+	}
 }

@@ -109,6 +109,31 @@ No coercion: numbers equal only numbers, booleans only booleans, strings only
 strings; ordering compares numbers only; a path that does not resolve makes its
 predicate false (including `!=`); `all` over an empty list is false.
 
+## Planning (next valid action)
+
+The runtime asks a planner (`gluless.planner`) for one action per step and
+owns everything else. The planner sees a menu of the mutations the Limits
+permit (`allow`, or `approval_required`); a denied Utility is never on it, so
+no planner can propose it (CNA). The chosen action is authorized again before
+it is sent, so a planner's choice is never the policy decision (MOPD). A
+proposal off the menu fails the run before any I/O. When the Limits permit no
+mutation, the runtime authorizes the first one anyway and the Limit that
+denies it blocks the run (conformance: `denied-mutation-is-never-proposed`,
+`deny-blocks-mutation`).
+
+| Planner | Choice |
+|---------|--------|
+| `first` (default, both runtimes) | First permitted mutation in declaration order |
+| `goal-directed` | Untried in this run first, then goal relevance, then no approval needed, then declaration order |
+| `CallablePlanner(choose)` | Any external chooser, a model included, picking from the menu |
+
+Goal relevance is read from data already in the IR: a mutation whose declared
+2xx response schema names the paths an unmet Goal reads scores higher. It
+ranks; it never authorizes or proves. Every decision is recorded on
+`Result.plan` with the menu offered, the choice, the unmet goals and a digest
+(declared nondeterminism). Plan records are events, never evidence, and they
+persist across an approval resume.
+
 ## Evidence-Backed Completion
 
 A run is `satisfied` only when, on one observation made after the last
@@ -188,6 +213,71 @@ spend budget.
 EvidenceRequirement ids that must hold (`null` = all declared). Re-observing
 state after the last mutation, and binding evidence to the contract digest, are
 runtime invariants rather than policy switches.
+
+Every digest GluLess emits (contract, approval, action, plan, evidence) is
+`sha256:` plus the hex SHA-256 of one canonical form: JSON, keys sorted, no
+insignificant whitespace, UTF-8, non-ASCII kept. An evidence `id` is
+`evidence:` plus the first 16 hex digits of its digest; `observed_at` is not
+covered. The `source` of a `state_observation` or `mutation_action` carries
+the invocation's `step`, `inputs` and `action` (the digest an approval binds
+to); an `evidence_check` claim carries the `observation` it judged and the
+`response` facts its assertions read; an applied Approval is itself evidence
+(kind `approval`, claim = the Approval with its digest). Every evidence
+item's `provenance` carries `evidence_format: "3"`, covered by its digest: the
+version of this digest rule (format 2 had no `prev` chain; records before
+`gluless verify` carry no marker). `verify` fails any other format at
+EVIDENCE and `resume` refuses a snapshot holding one with
+`ApprovalBindingError` before any I/O (re-run the contract), so an old record
+is refused, never misread or mixed. Numbers in records compare as JSON parses
+them: integer literals exactly, never rounded through float64 (so
+`9007199254740993 != 9007199254740992` in every runtime), up to 4300 digits
+(CPython's limit; a longer literal is refused in every runtime). Budget
+ceilings are ASCII digits of any length, held as int64 (a larger one counts as
+2^63-1), and spend is summed exactly against them. `resume` also refuses,
+before any I/O, a snapshot whose `evidence` is not a list or whose step or
+budget counters are not integers.
+Evidence is also a hash chain: `provenance.prev` is the previous item's digest
+(the first item's is the run's genesis digest over contract ref and run id),
+and the last digest is the run's `ledger_head`. With these, a run record can be
+re-judged offline by `gluless verify` (checks listed in
+`conformance/v0.1/README.md`); with the `ledger_head` published when the run
+ended (`--head`), a dropped, inserted, reordered or re-sealed evidence item or
+approval is detected. Pinned and unpinned verification are not equally strong.
+Without `--head`, verify proves only that the record is one consistent chain.
+It catches an edited, dropped or reordered item, but not a forger who re-seals
+every item and the record's own `ledger_head`. The LEDGER line then says
+`unpinned`, and the verdict is only as trustworthy as the record's custody.
+Publish `LEDGER_HEAD` somewhere the record's holder cannot rewrite, and verify
+against it. Plan records and recorded wall time sit outside the
+chain: plans are never proof, and wall time is self-reported. Digests make a record tamper-evident against
+its contract, not signed: that the observation is what the capability returned
+is still trusted.
+
+### Evidence format: version and legacy policy
+
+`provenance.evidence_format` names the rule that produced an evidence digest.
+It is separate from `ir_version`, which versions the contract schema.
+
+| Format | Written by | Digest rule |
+|---|---|---|
+| (no marker) | runtimes before `gluless verify` | legacy hex digest over the older evidence form |
+| `"2"` | #57 (offline verify, before the ledger) | same rule without `prev` |
+| `"3"` | this runtime | `sha256:` + IR canonical form over kind, claim, source, provenance; source = `utility` + `step`, `inputs`, `action`; provenance carries `prev` (hash chain) |
+
+Policy, in both runtimes:
+
+1. A runtime writes exactly one format, and every item it writes carries it.
+2. `verify` accepts only that format. Any other value, a missing marker, or a
+   non-string is an EVIDENCE failure. A legacy record is never re-hashed under
+   the new rule, because that would make an unverifiable record look verified.
+3. `resume` refuses a snapshot holding any other format with
+   `ApprovalBindingError`, before any I/O, and the run stays waiting. One
+   record never mixes formats.
+4. There is no migration. Converting a record means recomputing its digests,
+   which is exactly what a forger does. A legacy record stays a historical
+   artifact; to get a verifiable record, re-run the contract.
+5. Any change to what an evidence digest covers bumps the format in the same
+   change, with a conformance case showing that the previous format is refused.
 
 `Approval{ contract, action, utility, decision, approver, reason, ir_version }`
 is the approval record (`api/approval.schema.json`). `contract` is

@@ -26,10 +26,12 @@ from gluless.limits import EFFECT_ALLOW, LimitEvaluator
 from gluless.models import Approval, ApprovalDecision, Contract
 from gluless.runstore import MemoryRunStore
 from gluless.runtime import ApprovalBindingError, GluLessRuntime
+from gluless.verify import verify
 
 SUITE = Path(__file__).resolve().parents[3] / "conformance" / "v0.1"
 SACT = sorted((SUITE / "sact").glob("*.json"))
 DACT = sorted((SUITE / "dact").glob("*.json"))
+VERIFY = sorted((SUITE / "verify").glob("*.json"))
 
 
 def _load(path: Path) -> Dict[str, Any]:
@@ -174,3 +176,22 @@ def test_dact(path):
     allowed = _authorized_calls(contract, applied)
     unauthorized = [c for c in server.calls if c not in allowed]
     assert unauthorized == [], f"DACT violation: sent without authority: {unauthorized}"
+
+    # Offline proof: a satisfied run's persisted record re-verifies against the
+    # contract with no network; any other ending never verifies.
+    record = store.load(run_id)
+    if record is not None:
+        report = verify(contract, record)
+        assert report.verified == (record["status"] == "satisfied"), report.lines()
+
+
+# ------------------------------------------------------------------- VERIFY
+
+
+@pytest.mark.parametrize("path", VERIFY, ids=[p.stem for p in VERIFY])
+def test_verify_case(path):
+    """Offline verification reaches the case's verdict, failing exactly the named checks."""
+    case = _load(path)
+    report = verify(Contract.model_validate(case["contract"]), case["record"], head=case.get("head"))
+    assert report.verified == case["expect"]["verified"], report.lines()
+    assert report.failed == case["expect"]["failed"], report.lines()
