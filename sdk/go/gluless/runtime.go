@@ -1,6 +1,7 @@
 package gluless
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -183,6 +184,13 @@ func (r *Runtime) actionDigest(kind string, step int, u *Utility, inputs map[str
 	})
 }
 
+// invocation is step, inputs and action digest of one invocation, recorded in
+// its evidence source so a verifier can re-derive what an approval binds to.
+func (r *Runtime) invocation(kind string, step int, u *Utility, opt *Options) map[string]any {
+	in := inputsFor(opt, u.ID)
+	return map[string]any{"step": step, "inputs": in, "action": r.actionDigest(kind, step, u, in)}
+}
+
 func inputsFor(opt *Options, id string) map[string]any {
 	if in := opt.Inputs[id]; in != nil {
 		return in
@@ -235,13 +243,16 @@ func (r *Runtime) Resume(a Approval, opt Options) (*Result, error) {
 	if a.Decision != "approved" && a.Decision != "denied" {
 		return nil, &ApprovalBindingError{fmt.Sprintf("approval decision '%s' is neither approved nor denied", a.Decision)}
 	}
+	if err := r.resumeGate(state); err != nil {
+		return nil, err
+	}
 	if err := r.restore(state); err != nil {
 		return nil, err
 	}
 	model := a.Model()
 	model["digest"] = Digest(a.Model())
 	r.approvals = append(r.approvals, model)
-	n, _ := toNumber(state["step"])
+	n, _ := toInt64(state["step"])
 	step := int(n)
 
 	if a.Decision != "approved" {
@@ -423,7 +434,7 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 				}
 			}
 			r.evidence = append(r.evidence, buildEvidence("state_observation", deepCopy(r.world).(map[string]any),
-				reads[0].ID, r.runID, r.contract.ID, r.ref))
+				reads[0].ID, r.runID, r.contract.ID, r.ref, r.invocation("observation", step, reads[0], opt)))
 			observedSinceMutation = true
 			valid, _ := r.invocations[len(r.invocations)-1]["response_valid"].(bool)
 			checked, _ := r.invocations[len(r.invocations)-1]["response_schema_checked"].(bool)
@@ -450,8 +461,10 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 			}
 			checks, unmet := r.checkEvidence(lastObservation)
 			r.evidence = append(r.evidence, buildEvidence("evidence_check",
-				map[string]any{"observation": lastObservation["evidence"], "requirements": checks},
-				strOf(lastObservation["utility"]), r.runID, r.contract.ID, r.ref))
+				// The response facts the assertions read travel with the check, so
+				// Verify can re-judge them offline.
+				map[string]any{"observation": lastObservation["evidence"], "response": lastObservation, "requirements": checks},
+				strOf(lastObservation["utility"]), r.runID, r.contract.ID, r.ref, nil))
 			if len(unmet) > 0 {
 				return failed(fmt.Errorf("Goals hold but the evidence policy is unmet: %v", unmet))
 			}
@@ -493,7 +506,7 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 		observedSinceMutation = false
 		r.evidence = append(r.evidence, buildEvidence("mutation_action",
 			map[string]any{"utility": proposed.ID, "status_code": res.status, "response": res.body},
-			proposed.ID, r.runID, r.contract.ID, r.ref))
+			proposed.ID, r.runID, r.contract.ID, r.ref, r.invocation("mutation", step, proposed, opt)))
 	}
 	return failed(errors.New("Max steps reached without goal satisfaction."))
 }
@@ -527,4 +540,50 @@ func (r *Runtime) checkEvidence(observation map[string]any) ([]any, []string) {
 		}
 	}
 	return checks, unmet
+}
+
+// resumeGate refuses, before any I/O, a snapshot this runtime cannot continue
+// as one record: evidence that is not a list of items in this runtime's
+// evidence format, or a step or budget counter that is not an integer.
+func (r *Runtime) resumeGate(state map[string]any) error {
+	items, ok := state["evidence"].([]any)
+	if !ok {
+		return &ApprovalBindingError{fmt.Sprintf("run '%s' has no evidence list; it cannot be resumed. Re-run the contract.", r.runID)}
+	}
+	for _, item := range items {
+		e, _ := item.(map[string]any)
+		p, _ := e["provenance"].(map[string]any)
+		if f, isStr := p["evidence_format"].(string); !isStr || f != EvidenceFormat {
+			return &ApprovalBindingError{fmt.Sprintf("run '%s' was recorded in evidence format %v; this runtime writes format %s and will not mix them in one record. Re-run the contract.", r.runID, p["evidence_format"], EvidenceFormat)}
+		}
+	}
+	counters := []any{state["step"]}
+	if b, isMap := state["budget"].(map[string]any); isMap {
+		for _, k := range []string{"calls", "spend", "elapsed_ms"} {
+			if v, has := b[k]; has {
+				counters = append(counters, v)
+			}
+		}
+	} else if state["budget"] != nil {
+		counters = append(counters, state["budget"])
+	}
+	for _, v := range counters {
+		if !isJSONInt(v) {
+			return &ApprovalBindingError{fmt.Sprintf("run '%s' has a step or budget counter that is not an integer: %v", r.runID, v)}
+		}
+	}
+	return nil
+}
+
+// isJSONInt is an integer as the reference runtime's json.loads yields one:
+// an integer literal, never a float, string, boolean or null.
+func isJSONInt(v any) bool {
+	switch x := v.(type) {
+	case json.Number:
+		n, ok := parsePyNum(string(x))
+		return ok && n.isInt
+	case int, int64:
+		return true
+	}
+	return false
 }

@@ -158,3 +158,67 @@ def test_file_store_survives_a_new_process(case, contract, tmp_path):
 def test_file_store_rejects_unsafe_run_ids(tmp_path):
     with pytest.raises(ValueError):
         FileRunStore(str(tmp_path)).save("../escape", {})
+
+
+def test_snapshot_without_evidence_format_is_refused_before_io(case, contract):
+    """Version gate: a run recorded before evidence format 2 never resumes into a mixed record."""
+    store = MemoryRunStore()
+    with ScriptedServer(case["world"], case["routes"]) as server:
+        pending = _stop(contract, server, store).pending_approval
+        state = store.load("r1")
+        for ev in state["evidence"]:
+            del ev["provenance"]["evidence_format"]
+        store.save("r1", state)
+        with pytest.raises(ApprovalBindingError, match="evidence format None"):
+            GluLessRuntime(contract, run_id="r1").resume(_approval(pending), store, server_url=server.url)
+        assert server.calls == ["GET /service"]
+        assert store.load("r1")["status"] == "waiting_for_approval"
+
+
+@pytest.mark.parametrize("marker", ["1", 2, "", None])
+def test_snapshot_with_another_evidence_format_is_refused(case, contract, marker):
+    store = MemoryRunStore()
+    with ScriptedServer(case["world"], case["routes"]) as server:
+        pending = _stop(contract, server, store).pending_approval
+        state = store.load("r1")
+        state["evidence"][0]["provenance"]["evidence_format"] = marker
+        store.save("r1", state)
+        with pytest.raises(ApprovalBindingError, match="evidence format"):
+            GluLessRuntime(contract, run_id="r1").resume(_approval(pending), store, server_url=server.url)
+        assert server.calls == ["GET /service"]
+
+
+def test_snapshot_with_malformed_evidence_is_refused(case, contract):
+    store = MemoryRunStore()
+    with ScriptedServer(case["world"], case["routes"]) as server:
+        pending = _stop(contract, server, store).pending_approval
+        state = store.load("r1")
+        state["evidence"].append("not an item")
+        store.save("r1", state)
+        with pytest.raises(ApprovalBindingError, match="evidence format"):
+            GluLessRuntime(contract, run_id="r1").resume(_approval(pending), store, server_url=server.url)
+
+
+@pytest.mark.parametrize("edit", [
+    lambda s: s.__setitem__("evidence", "x"),
+    lambda s: s.__setitem__("evidence", {"a": 1}),
+    lambda s: s.__setitem__("evidence", None),
+    lambda s: s.__setitem__("evidence", 5),
+    lambda s: s.__setitem__("step", 1.5),
+    lambda s: s.__setitem__("step", "1"),
+    lambda s: s.__setitem__("budget", {"spend": None}),
+    lambda s: s.__setitem__("budget", {"calls": True}),
+    lambda s: s.__setitem__("budget", "x"),
+], ids=["evidence-str", "evidence-obj", "evidence-null", "evidence-num", "step-float", "step-str",
+        "spend-null", "calls-bool", "budget-str"])
+def test_malformed_snapshot_is_refused_before_io(case, contract, edit):
+    store = MemoryRunStore()
+    with ScriptedServer(case["world"], case["routes"]) as server:
+        pending = _stop(contract, server, store).pending_approval
+        state = store.load("r1")
+        edit(state)
+        store.save("r1", state)
+        with pytest.raises(ApprovalBindingError):
+            GluLessRuntime(contract, run_id="r1").resume(_approval(pending), store, server_url=server.url)
+        assert server.calls == ["GET /service"]
+        assert store.load("r1")["status"] == "waiting_for_approval"

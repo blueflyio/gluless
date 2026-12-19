@@ -12,6 +12,7 @@ Two families, named for the plan's authority tests:
 |--------|----------|----------------|
 | **SACT** `sact/` | Can the contract express a forbidden effect? | Every `reject` case is refused **before any I/O** with the expected violation `code`; every `accept` case has no violations |
 | **DACT** `dact/` | Did a run execute an unauthorized invocation? | The scripted server's **own call log** equals `expect.calls`, the run ends in `expect.status`, and no logged call lacks authority |
+| **VERIFY** `verify/` | Does a run record prove what it claims, offline? | `Verify(contract, record)` reaches `expect.verified` and fails exactly the checks in `expect.failed` |
 
 ## SACT case
 
@@ -81,3 +82,38 @@ ends `failed` and nothing is sent for that utility.
 The planner is deliberately trivial in v0.1: observe with the first read
 utility in declaration order, propose the first mutation utility. Cases are
 written against that planner.
+
+## VERIFY case
+
+Added after v0.1.0 and additive: no SACT or DACT file changed.
+
+```json
+{ "name": "...", "description": "...", "contract": { IR v0.1 document },
+  "record": { run record: RunStore snapshot (run_id, contract_ref, status, evidence[], approvals[], plan[], budget) },
+  "expect": { "verified": true | false, "failed": ["<CHECK>", ...] } }
+```
+
+The records were produced by the reference runtime, some then edited or
+re-sealed the way a forger with no key would (every digest recomputed), some
+malformed on purpose. The verifier opens no connection, and a malformed record
+fails a check: it never raises or panics. It runs these checks, in this order, and a record
+is verified only when all pass:
+
+| Check | Re-derives |
+|-------|------------|
+| `RECORD` | The input is a run record |
+| `CONTRACT_DIGEST` | `<id>@sha256:<hex>` of the given contract equals the record's `contract_ref` |
+| `CONTRACT_VALID` | The contract has no SACT violation |
+| `EVIDENCE` | Each item is well formed (`kind`, `digest`, `id` strings; `claim`, `source` objects with finite numbers only; `provenance` an object of strings) and its `digest` (IR canonical form over kind, claim, source, provenance) and `id` recompute; provenance names this run and contract ref and carries `evidence_format` `"2"` |
+| `AUTHORITY` | Every invoked utility (one per `state_observation` / `mutation_action`) is in the contract with the matching type; its `source.action` equals the action digest re-derived from `source.step` and `source.inputs`; it is `allow` under the Limits, or `approval_required` with an unused, approved Approval that names this contract, this utility and that action. An Approval counts only with exactly its IR keys plus `digest`, each of its declared type, and a digest that recomputes |
+| `BUDGET` | `calls` and `spend` re-counted from the evidence within their ceilings; `wall_time_ms` as recorded |
+| `PLAN` | Each planning record's digest |
+| `COMPLETION` | The record ends with an `evidence_check` naming a `state_observation` in the record with no mutation after it |
+| `GOALS` | Every goal holds on that observation's claim |
+| `EVIDENCE_POLICY` | Each required assertion, re-evaluated on that claim plus the check's `response` facts, matches the recorded result and holds |
+| `STATUS` | The record's status is `satisfied` |
+
+In the DACT harness, a runtime also verifies its own persisted record after
+every case: it verifies exactly when the run ended `satisfied`.
+
+Regenerate with `python sdk/python/tests/fixtures/make_verify_cases.py`.

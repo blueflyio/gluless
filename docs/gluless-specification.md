@@ -214,6 +214,56 @@ EvidenceRequirement ids that must hold (`null` = all declared). Re-observing
 state after the last mutation, and binding evidence to the contract digest, are
 runtime invariants rather than policy switches.
 
+Every digest GluLess emits (contract, approval, action, plan, evidence) is
+`sha256:` plus the hex SHA-256 of one canonical form: JSON, keys sorted, no
+insignificant whitespace, UTF-8, non-ASCII kept. An evidence `id` is
+`evidence:` plus the first 16 hex digits of its digest; `observed_at` is not
+covered. The `source` of a `state_observation` or `mutation_action` carries
+the invocation's `step`, `inputs` and `action` (the digest an approval binds
+to); an `evidence_check` claim carries the `observation` it judged and the
+`response` facts its assertions read. Every evidence item's `provenance`
+carries `evidence_format: "2"`, covered by its digest: the version of this
+digest rule. Records persisted before it (before `gluless verify`) carry no
+marker; `verify` fails them at EVIDENCE and `resume` refuses them with
+`ApprovalBindingError` before any I/O (re-run the contract), so an old record
+is refused, never misread or mixed with format-2 items. Numbers in records
+compare as JSON parses them: integer literals exactly, never rounded through
+float64 (so `9007199254740993 != 9007199254740992` in every runtime), up to
+4300 digits (CPython's limit; a longer literal is refused in every runtime).
+Budget ceilings are ASCII digits of any length, held as int64 (a larger one
+counts as 2^63-1), and spend is summed exactly against them. `resume` also
+refuses, before any I/O, a snapshot whose `evidence` is not a list or whose
+step or budget counters are not integers. With
+these, a run record can be re-judged offline by `gluless verify` (checks listed
+in `conformance/v0.1/README.md`). Digests make a record tamper-evident against
+its contract, not signed: that the observation is what the capability returned
+is still trusted.
+
+### Evidence format: version and legacy policy
+
+`provenance.evidence_format` names the rule that produced an evidence digest.
+It is separate from `ir_version`, which versions the contract schema.
+
+| Format | Written by | Digest rule |
+|---|---|---|
+| (no marker) | runtimes before `gluless verify` | legacy hex digest over the older evidence form |
+| `"2"` | this runtime | `sha256:` + IR canonical form over kind, claim, source, provenance; source = `utility` + `step`, `inputs`, `action` |
+
+Policy, in both runtimes:
+
+1. A runtime writes exactly one format, and every item it writes carries it.
+2. `verify` accepts only that format. Any other value, a missing marker, or a
+   non-string is an EVIDENCE failure. A legacy record is never re-hashed under
+   the new rule, because that would make an unverifiable record look verified.
+3. `resume` refuses a snapshot holding any other format with
+   `ApprovalBindingError`, before any I/O, and the run stays waiting. One
+   record never mixes formats.
+4. There is no migration. Converting a record means recomputing its digests,
+   which is exactly what a forger does. A legacy record stays a historical
+   artifact; to get a verifiable record, re-run the contract.
+5. Any change to what an evidence digest covers bumps the format in the same
+   change, with a conformance case showing that the previous format is refused.
+
 `Approval{ contract, action, utility, decision, approver, reason, ir_version }`
 is the approval record (`api/approval.schema.json`). `contract` is
 `<id>@sha256:<hex>`; `action` is the digest of the exact pending action the

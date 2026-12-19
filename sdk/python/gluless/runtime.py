@@ -33,7 +33,7 @@ from gluless import goals, ir, validate
 from gluless import responses as response_validation
 from gluless.bindings import UtilityResolver
 from gluless.budgets import BudgetAccount, BudgetExceededError
-from gluless.evidence import Evidence, EvidenceBuilder
+from gluless.evidence import EVIDENCE_FORMAT, Evidence, EvidenceBuilder
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitDecision, LimitEvaluator
 from gluless.models import Approval, ApprovalDecision, Contract, Goal, Utility, UtilityType
 from gluless.planner import FirstPlanner, Planner, PlannerError, PlanView, build_menu
@@ -238,6 +238,11 @@ class GluLessRuntime:
         self.budget.restore(state.get("budget") or {})
         self.plan = list(state.get("plan") or [])
 
+    def _invocation(self, kind: str, step: int, utility: Utility, inputs_map: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+        """step, inputs and action digest of one invocation, recorded in its evidence source."""
+        inputs = inputs_map.get(utility.id, {})
+        return {"step": step, "inputs": inputs, "action": self._action_digest(kind, step, utility, inputs)}
+
     def _action_digest(self, kind: str, step: int, utility: Utility, inputs: Dict[str, Any]) -> str:
         """Digest of one exact proposed action: contract, run, step, utility and inputs."""
         return ir.digest(
@@ -312,6 +317,25 @@ class GluLessRuntime:
         if approval.action != pending["action"]:
             raise ApprovalBindingError("approval is bound to another action")
 
+        if not isinstance(state.get("evidence"), list):
+            raise ApprovalBindingError(f"run '{self.run_id}' has no evidence list; it cannot be resumed. Re-run the contract.")
+        budget = state.get("budget")
+        counters = [state.get("step")]
+        if isinstance(budget, dict):
+            counters += [budget[k] for k in ("calls", "spend", "elapsed_ms") if k in budget]
+        elif budget is not None:
+            counters.append(budget)
+        for value in counters:
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise ApprovalBindingError(
+                    f"run '{self.run_id}' has a step or budget counter that is not an integer: {value!r}")
+        for item in state["evidence"]:
+            prov = item.get("provenance") if isinstance(item, dict) else None
+            found = prov.get("evidence_format") if isinstance(prov, dict) else None
+            if found != EVIDENCE_FORMAT:  # exact: the string the runtime writes, nothing coerced
+                raise ApprovalBindingError(
+                    f"run '{self.run_id}' was recorded in evidence format {found!r}; this runtime writes "
+                    f"format {EVIDENCE_FORMAT!r} and will not mix them in one record. Re-run the contract.")
         self._restore(state)
         self.approvals.append({**approval.model_dump(mode="json"), "digest": ir.digest(approval)})
         step = int(state["step"])
@@ -503,6 +527,7 @@ class GluLessRuntime:
                             kind="state_observation",
                             claim=self.world_state.copy(),
                             source_utility=reads[0].id,
+                            invocation=self._invocation("observation", step, reads[0], inputs_map),
                             run_id=self.run_id,
                             contract_id=self.contract.id,
                             contract_ref=self.contract_ref,
@@ -540,7 +565,13 @@ class GluLessRuntime:
                     self.evidence_list.append(
                         EvidenceBuilder.build(
                             kind="evidence_check",
-                            claim={"observation": last_observation["evidence"], "requirements": checks},
+                            # The response facts the assertions read travel with the
+                            # check, so `gluless verify` can re-judge them offline.
+                            claim={
+                                "observation": last_observation["evidence"],
+                                "response": last_observation,
+                                "requirements": checks,
+                            },
                             source_utility=last_observation["utility"],
                             run_id=self.run_id,
                             contract_id=self.contract.id,
@@ -582,6 +613,7 @@ class GluLessRuntime:
                         kind="mutation_action",
                         claim={"utility": proposed.id, "status_code": res.get("status_code"), "response": res.get("body")},
                         source_utility=proposed.id,
+                        invocation=self._invocation("mutation", step, proposed, inputs_map),
                         run_id=self.run_id,
                         contract_id=self.contract.id,
                         contract_ref=self.contract_ref,
