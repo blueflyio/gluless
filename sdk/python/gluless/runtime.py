@@ -325,7 +325,19 @@ class GluLessRuntime:
         if approval.action != pending["action"]:
             raise ApprovalBindingError("approval is bound to another action")
 
-        for item in state.get("evidence") or []:
+        if not isinstance(state.get("evidence"), list):
+            raise ApprovalBindingError(f"run '{self.run_id}' has no evidence list; it cannot be resumed. Re-run the contract.")
+        budget = state.get("budget")
+        counters = [state.get("step")]
+        if isinstance(budget, dict):
+            counters += [budget[k] for k in ("calls", "spend", "elapsed_ms") if k in budget]
+        elif budget is not None:
+            counters.append(budget)
+        for value in counters:
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise ApprovalBindingError(
+                    f"run '{self.run_id}' has a step or budget counter that is not an integer: {value!r}")
+        for item in state["evidence"]:
             prov = item.get("provenance") if isinstance(item, dict) else None
             found = prov.get("evidence_format") if isinstance(prov, dict) else None
             if found != EVIDENCE_FORMAT:  # exact: the string the runtime writes, nothing coerced

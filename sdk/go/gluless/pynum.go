@@ -94,10 +94,11 @@ func pyEqual(a, b pyNum) bool {
 	return ok && c == 0
 }
 
-// toInt64 reads a stored counter the way the reference runtime's int() does:
-// integer literals exactly (never through float64, so values above 2^53
-// survive a snapshot round-trip), floats truncated toward zero, numeric
-// strings parsed, booleans as 1 and 0. Values beyond int64 saturate.
+// toInt64 reads a stored counter. Resume admits only integer counters
+// (resumeGate), so in practice this sees JSON integer literals, which it
+// reads exactly (never through float64, so values above 2^53 survive a
+// snapshot round-trip). Other shapes are read leniently; values beyond int64
+// saturate.
 func toInt64(v any) (int64, bool) {
 	switch x := v.(type) {
 	case bool:
@@ -144,10 +145,10 @@ func truncFloat(f float64) (int64, bool) {
 	return int64(math.Trunc(f)), true
 }
 
-// addSat adds two non-negative int64 values, saturating at MaxInt64 instead of
+// addSat adds b >= 0 to a (a may be negative after an edited restore), saturating at MaxInt64 instead of
 // wrapping negative (a wrapped spend would pass any ceiling).
 func addSat(a, b int64) int64 {
-	if b > math.MaxInt64-a {
+	if a >= 0 && b > math.MaxInt64-a { // a < 0 cannot overflow with b >= 0
 		return math.MaxInt64
 	}
 	return a + b

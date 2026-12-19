@@ -373,3 +373,11 @@ def test_ledger_line_says_whether_the_head_was_pinned():
     pinned = [c for c in verify(contract, record, head=record["ledger_head"]).checks if c.name == "LEDGER"][0]
     assert "unpinned" in unpinned.detail and "--head" in unpinned.detail
     assert pinned.detail.endswith("(pinned)")
+
+
+def test_budget_ceilings_are_ascii_digits_of_any_length():
+    from gluless.limits import INT64_MAX, LimitEvaluator, LimitRuleError
+    assert LimitEvaluator.parse_budget("budget spend " + "9" * 5000) == ("spend", INT64_MAX)
+    assert LimitEvaluator.parse_budget("budget spend 0007") == ("spend", 7)
+    with pytest.raises(LimitRuleError):
+        LimitEvaluator.parse_budget("budget spend \u0661\u0662")

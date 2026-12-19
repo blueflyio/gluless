@@ -1,6 +1,7 @@
 package gluless
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -103,6 +104,12 @@ func TestAddSatNeverWraps(t *testing.T) {
 	if got := addSat(math.MaxInt64-1, 5); got != math.MaxInt64 {
 		t.Fatalf("addSat = %d", got)
 	}
+	if got := addSat(-1, 1); got != 0 {
+		t.Fatalf("addSat(-1, 1) = %d", got)
+	}
+	if got := addSat(math.MinInt64+5, 1); got != math.MinInt64+6 {
+		t.Fatalf("addSat(min+5, 1) = %d", got)
+	}
 	if got := addSat(2, 3); got != 5 {
 		t.Fatalf("addSat = %d", got)
 	}
@@ -179,6 +186,62 @@ func TestInvocationCannotOverwriteTheSource(t *testing.T) {
 		mustPanic(t, "reserved or unknown", func() {
 			buildEvidence("state_observation", map[string]any{}, "U", "r", "c", "c@x", "", map[string]any{"step": 0, k: "x"})
 		})
+	}
+}
+
+// Resume refuses, before any I/O, a snapshot whose evidence is not a list or
+// whose counters are not integers; the run stays waiting.
+func TestResumeRefusesMalformedSnapshots(t *testing.T) {
+	edits := map[string]func(map[string]any){
+		"evidence string": func(s map[string]any) { s["evidence"] = "x" },
+		"evidence object": func(s map[string]any) { s["evidence"] = map[string]any{"a": 1} },
+		"evidence null":   func(s map[string]any) { s["evidence"] = nil },
+		"evidence number": func(s map[string]any) { s["evidence"] = json.Number("5") },
+		"evidence item":   func(s map[string]any) { s["evidence"] = append(s["evidence"].([]any), "x") },
+		"step float":      func(s map[string]any) { s["step"] = json.Number("1.5") },
+		"step string":     func(s map[string]any) { s["step"] = "1" },
+		"spend null":      func(s map[string]any) { s["budget"] = map[string]any{"spend": nil} },
+		"calls bool":      func(s map[string]any) { s["budget"] = map[string]any{"calls": true} },
+		"budget string":   func(s map[string]any) { s["budget"] = "x" },
+	}
+	for name, edit := range edits {
+		t.Run(name, func(t *testing.T) {
+			c := loadCase(t, filepath.Join("..", "..", "..", "conformance", "v0.1", "dact", "approval-stops-before-call.json"))
+			contract, _ := ContractFromValue(c["contract"])
+			srv := &scriptedServer{world: deepCopy(c["world"]).(map[string]any), routes: c["routes"].(map[string]any)}
+			ts := httptest.NewServer(srv)
+			defer ts.Close()
+			store := NewMemoryRunStore()
+			opt := Options{ServerURL: ts.URL, Store: store}
+			result := NewRuntime(contract, "r1").Execute(map[string]any{}, opt)
+			state, _ := store.Load("r1")
+			edit(state)
+			if err := store.Save("r1", state); err != nil {
+				t.Fatal(err)
+			}
+			before := len(srv.log())
+			_, err := NewRuntime(contract, "r1").Resume(approvalFor(result.PendingApproval, map[string]any{"decision": "approved"}), opt)
+			var unbound *ApprovalBindingError
+			if !errors.As(err, &unbound) {
+				t.Fatalf("err = %v", err)
+			}
+			if len(srv.log()) != before {
+				t.Fatalf("I/O after refusal: %v", srv.log())
+			}
+			if after, _ := store.Load("r1"); strOf(after["status"]) != "waiting_for_approval" {
+				t.Fatalf("status %v", after["status"])
+			}
+		})
+	}
+}
+
+// Budget ceilings: ASCII digits only; any length, larger than int64 counts as its max.
+func TestBudgetCeilingParsing(t *testing.T) {
+	if _, n, ok, err := ParseBudget("budget spend " + strings.Repeat("9", 5000)); err != nil || !ok || n != math.MaxInt64 {
+		t.Fatalf("long ceiling: %d %v %v", n, ok, err)
+	}
+	if _, _, _, err := ParseBudget("budget spend ١٢"); err == nil {
+		t.Fatal("non-ASCII digits accepted")
 	}
 }
 
