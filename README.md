@@ -120,7 +120,7 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | Goal language, response validation, evidence policy | Done |
 | CLI `gluless prove` and pack check, run through the runtime | Done |
 | Offline proof check `gluless verify` (Python and Go `Verify`) | Done: re-derives a run's verdict from its record and the contract, no network; evidence and approvals form a hash-chained ledger whose head `prove` prints |
-| Authority surface `gluless surface` | Done (Python): before any run, every Utility with its decision (allow, approval, deny), effect class, the limit that decided it, autonomous mutations and budget ceilings; same evaluator the runtime uses. Go port tracked in #65 |
+| Authority surface `gluless surface` (Python and Go `ComputeSurface`) | Done: before any run, every Utility with its decision (allow, approval, deny), effect class, the limit that decided it, autonomous mutations and budget ceilings; same evaluator the runtime uses; both runtimes render byte-identical reports |
 | Conformance suite v0.1 (22 SACT, 27 DACT, VERIFY family) | Done |
 | Second runtime (Go, `sdk/go`) passing conformance v0.1 | Done (OpenAPI; refuses MCP and A2A before any call) |
 | Production run in Factory via `gluless-prove` (G2) | Waiting on the Factory deploy |

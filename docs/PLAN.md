@@ -88,8 +88,9 @@ Owner: refinery. Bead: hq-5sfao.
   the decision the runtime will make (allow, approval, deny), the limit that
   decided it, effect class, cost, autonomous mutations and the worst effect
   among them, budget ceilings, Goals and required evidence. Lines or `--json`;
-  deterministic for a given contract digest. Python only; the Go port and a
-  conformance `surface/` family are the rest of #65.
+  deterministic for a given contract digest. Go `ComputeSurface` renders the
+  same bytes; the Go test pins parity against the Python renderer on every SACT
+  accept fixture. A conformance `surface/` family is the rest of #65.
 
 ## Later
 
