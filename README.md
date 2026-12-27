@@ -120,6 +120,7 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | Goal language, response validation, evidence policy | Done |
 | CLI `gluless prove` and pack check, run through the runtime | Done |
 | Offline proof check `gluless verify` (Python and Go `Verify`) | Done: re-derives a run's verdict from its record and the contract, no network; evidence and approvals form a hash-chained ledger whose head `prove` prints |
+| Authority surface `gluless surface` | Done (Python): before any run, every Utility with its decision (allow, approval, deny), effect class, the limit that decided it, autonomous mutations and budget ceilings; same evaluator the runtime uses. Go port tracked in #65 |
 | Conformance suite v0.1 (22 SACT, 27 DACT, VERIFY family) | Done |
 | Second runtime (Go, `sdk/go`) passing conformance v0.1 | Done (OpenAPI; refuses MCP and A2A before any call) |
 | Production run in Factory via `gluless-prove` (G2) | Waiting on the Factory deploy |
@@ -146,6 +147,10 @@ python3 -m gluless verify --contract /tmp/gluless-runs/<run>.contract.json \
   --record /tmp/gluless-runs/<run>.json --head <LEDGER_HEAD printed by prove>
 # Without --head the LEDGER line says "unpinned": edits are caught, but a record
 # re-sealed end to end is not. Keep LEDGER_HEAD where the record's holder can't rewrite it.
+
+# What could this contract do? Read before approving it; no network, exit 1 if the contract is invalid
+python3 -m gluless surface --contract pack/assets/contracts/services-healthy.glu --openapi api/openapi.yaml
+python3 -m gluless surface --contract /tmp/gluless-runs/<run>.contract.json --json
 
 # Pack check: needs a live API, never the mock (an empty base_url exits 78)
 GLULESS_BASE_URL=http://127.0.0.1:8000/v0 ./pack/assets/scripts/checks/gluless-check

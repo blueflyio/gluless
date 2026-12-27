@@ -281,7 +281,36 @@ def _build_parser() -> argparse.ArgumentParser:
     verify_p.add_argument("--openapi", default="", help="Local OpenAPI file, only to bind a .glu contract")
     verify_p.add_argument("--head", default="", help="Ledger head published when the run ended (`prove` prints LEDGER_HEAD). Without it, "
                           "verify cannot detect a record re-sealed end to end; the LEDGER line says unpinned")
+    surface_p = sub.add_parser("surface", help="Show statically what a contract could do: every Utility, its authority decision, effects and budgets")
+    surface_p.add_argument("--contract", required=True, help="Contract IR JSON, or a .glu with --openapi")
+    surface_p.add_argument("--openapi", default="", help="Local OpenAPI file, only to bind a .glu contract")
+    surface_p.add_argument("--json", action="store_true", help="Emit the report as JSON instead of lines")
     return parser
+
+
+def surface_report(contract_path: Path, openapi_path: Optional[Path] = None, as_json: bool = False) -> int:
+    """Render the authority surface of a contract. Offline; exit 0 when the contract is valid."""
+    from gluless.surface import surface as _surface
+
+    text = contract_path.read_text(encoding="utf-8")
+    if contract_path.suffix == ".glu":
+        if openapi_path is None:
+            print("PARSE=FAIL a .glu contract needs --openapi (local file) to bind its Utilities; or pass the IR JSON")
+            return EX_CONFIG
+        contract = _bind_utilities(parse_file(str(contract_path)), openapi_path, offline_only=True)
+    else:
+        try:
+            contract = ir.load_contract(text)
+        except ValueError as e:
+            print(f"PARSE=FAIL not an IR v0.1 contract: {e.__class__.__name__}")
+            return 1
+    report = _surface(contract)
+    if as_json:
+        print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
+    else:
+        for line in report.lines():
+            print(line)
+    return 0 if report.valid else 1
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -331,6 +360,18 @@ def main(argv: Optional[List[str]] = None) -> int:
                 return EX_CONFIG
             openapi = Path(args.openapi).expanduser().resolve()
         return verify_record(contract_path, record_path, openapi, head=args.head.strip() or None)
+    if args.command == "surface":
+        contract_path = Path(args.contract).expanduser().resolve()
+        if not contract_path.is_file():
+            print(f"contract not found: {contract_path}", file=sys.stderr)
+            return EX_CONFIG
+        openapi = None
+        if args.openapi:
+            if args.openapi.startswith(("http://", "https://")):
+                print("surface is offline: --openapi must be a local file", file=sys.stderr)
+                return EX_CONFIG
+            openapi = Path(args.openapi).expanduser().resolve()
+        return surface_report(contract_path, openapi, as_json=bool(args.json))
     return 2
 
 
