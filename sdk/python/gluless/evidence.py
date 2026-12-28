@@ -45,7 +45,9 @@ def evidence_id(digest: str) -> str:
 
 # Keys an invocation may add to an evidence source. `utility` and anything else
 # are owned by the builder: an invocation can never overwrite them.
-INVOCATION_KEYS = frozenset({"step", "inputs", "action"})
+INVOCATION_KEYS = frozenset({"step", "inputs", "action", "tokens"})
+#: `tokens` is optional: present only when the response reported usage.
+INVOCATION_REQUIRED_KEYS = frozenset({"step", "inputs", "action"})
 
 
 class EvidenceBuilder:

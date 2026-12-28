@@ -27,7 +27,7 @@ Violation codes (stable within v0.1):
 | Code | Meaning |
 |------|---------|
 | `schema` | Structural: unknown key, enum value, `ir_version`, duplicate id, dangling `evidence_policy.required` |
-| `limit.unparseable` | Rule is not a recognised form, its selector is malformed, or a budget names an unknown dimension or a non-integer ceiling |
+| `limit.unparseable` | Rule is not a recognised form, its selector is malformed, or a budget names an unknown dimension (known: calls, wall_time_ms, spend, tokens, deadline) or a non-integer ceiling |
 | `budget.conflict` | One budget dimension declared more than once |
 | `limit.selector_unmatched` | Exact id, `Ns.*` prefix or bare word that names no declared utility (effect classes and utility types are categories and may be empty) |
 | `goal.unparseable` | A goal expression outside the goal language |
@@ -112,7 +112,7 @@ is verified only when all pass:
 | `UNPROVEN` | Markers (`unproven <selector>` Limits, `unproven <expr>` Goals) are listed; fails when an UNPROVEN Goal is recorded satisfied or an UNPROVEN Utility was invoked |
 | `SIGNATURE` | An `attestation` present names exactly this record (contract, run, ledger_head, status) and verifies for its `did:key` signer; when the case gives `signer`, that identity is required and an unsigned record fails |
 | `AUTHORITY` | Every invoked utility (one per `state_observation` / `mutation_action`) is in the contract with the matching type; its `source.action` equals the action digest re-derived from `source.step` and `source.inputs`; it is `allow` under the Limits, or `approval_required` with an unused, approved Approval that names this contract, this utility and that action. An Approval counts only with exactly its IR keys plus `digest`, each of its declared type, and a digest that recomputes. Approvals are read from the ledger (`approval` evidence, one per applied Approval); the record's `approvals` list must equal them |
-| `BUDGET` | `calls` and `spend` re-counted from the evidence within their ceilings; `wall_time_ms` as recorded |
+| `BUDGET` | `calls` and `spend` re-counted from the evidence within their ceilings; `tokens` re-summed from each invocation's `source.tokens` (every invocation but the last must have started under the ceiling); `wall_time_ms` and `deadline` (last invocation instant) as recorded |
 | `PLAN` | Each planning record's digest |
 | `COMPLETION` | The record ends with an `evidence_check` naming a `state_observation` in the record with no mutation after it |
 | `GOALS` | Every goal holds on that observation's claim |

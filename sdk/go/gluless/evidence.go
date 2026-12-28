@@ -93,7 +93,7 @@ func isSHA256Digest(d string) bool {
 
 // invocationKeys are the keys an invocation may add to an evidence source;
 // "utility" and anything else belong to the builder and are never overwritten.
-var invocationKeys = map[string]bool{"step": true, "inputs": true, "action": true}
+var invocationKeys = map[string]bool{"step": true, "inputs": true, "action": true, "tokens": true}
 
 // ledgerGenesis is the prev of a run's first evidence: it binds the chain to
 // one run of one contract.

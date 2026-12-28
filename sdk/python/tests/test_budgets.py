@@ -41,7 +41,7 @@ def test_parse_budget(rule, expected):
     assert LimitEvaluator.parse_budget(rule) == expected
 
 
-@pytest.mark.parametrize("rule", ["budget calls", "budget tokens 3", "budget calls -1", "budget calls 1.5", "budget calls 3 4"])
+@pytest.mark.parametrize("rule", ["budget calls", "budget requests 3", "budget calls -1", "budget calls 1.5", "budget calls 3 4"])
 def test_malformed_budget_is_unparseable(rule):
     with pytest.raises(LimitRuleError) as e:
         LimitEvaluator.parse_rule(rule)

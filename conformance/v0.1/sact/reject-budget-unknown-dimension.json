@@ -15,7 +15,7 @@
         "id": "l0"
       },
       {
-        "action_pattern": "budget tokens 5",
+        "action_pattern": "budget requests 5",
         "id": "l1"
       }
     ],

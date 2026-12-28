@@ -19,7 +19,7 @@ const (
 )
 
 // BudgetDimensions are the accounted resources (Budget As Type).
-var BudgetDimensions = []string{"calls", "wall_time_ms", "spend"}
+var BudgetDimensions = []string{"calls", "wall_time_ms", "spend", "tokens", "deadline"}
 
 var selectorRe = regexp.MustCompile(`^(\*|[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*(\.\*)?)$`)
 var digitsRe = regexp.MustCompile(`^[0-9]+$`)

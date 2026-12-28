@@ -21,7 +21,46 @@ type budgetAccount struct {
 	calls     int64
 	spend     int64
 	elapsedMs int64
-	started   *time.Time
+	tokens    int64
+	lastAtMs  int64
+	// wallClockMs is the instant a deadline is judged against (epoch ms); tests inject it.
+	wallClockMs func() int64
+	started     *time.Time
+}
+
+// ReportedTokens is the usage a response reports, or ok=false when it reports none:
+// usage.total_tokens, else input_tokens + output_tokens (or prompt_/completion_).
+func ReportedTokens(body any) (int64, bool) {
+	m, ok := body.(map[string]any)
+	if !ok {
+		return 0, false
+	}
+	usage, ok := m["usage"].(map[string]any)
+	if !ok {
+		return 0, false
+	}
+	nonNeg := func(v any) (int64, bool) {
+		n, isInt := toInt64(v)
+		if !isInt || n < 0 {
+			return 0, false
+		}
+		if _, isBool := v.(bool); isBool {
+			return 0, false
+		}
+		return n, true
+	}
+	if t, ok := nonNeg(usage["total_tokens"]); ok {
+		return t, true
+	}
+	var sum int64
+	found := false
+	for _, k := range []string{"input_tokens", "output_tokens", "prompt_tokens", "completion_tokens"} {
+		if n, ok := nonNeg(usage[k]); ok {
+			sum = addSat(sum, n)
+			found = true
+		}
+	}
+	return sum, found
 }
 
 func newBudgetAccount(c *Contract, clock func() time.Time) (*budgetAccount, error) {
@@ -29,7 +68,7 @@ func newBudgetAccount(c *Contract, clock func() time.Time) (*budgetAccount, erro
 	if err != nil {
 		return nil, err
 	}
-	return &budgetAccount{ceilings: ceilings, clock: clock}, nil
+	return &budgetAccount{ceilings: ceilings, clock: clock, wallClockMs: func() int64 { return time.Now().UnixMilli() }}, nil
 }
 
 func (b *budgetAccount) start() {
@@ -69,6 +108,14 @@ func (b *budgetAccount) check(u *Utility) error {
 	if c, ok := b.ceilings["wall_time_ms"]; ok && b.nowMs() >= c {
 		return &BudgetExceededError{fmt.Sprintf("Budget exhausted: wall_time_ms %d/%d; %s not invoked", b.nowMs(), c, u.ID)}
 	}
+	if c, ok := b.ceilings["tokens"]; ok && b.tokens >= c {
+		return &BudgetExceededError{fmt.Sprintf("Budget exhausted: tokens %d/%d; %s not invoked", b.tokens, c, u.ID)}
+	}
+	if c, ok := b.ceilings["deadline"]; ok {
+		if now := b.wallClockMs(); now >= c {
+			return &BudgetExceededError{fmt.Sprintf("Deadline passed: now %d >= deadline %d; %s not invoked", now, c, u.ID)}
+		}
+	}
 	if c, ok := b.ceilings["spend"]; ok {
 		if u.Cost == nil {
 			return &BudgetExceededError{fmt.Sprintf("%s declares no cost; refused under a spend budget", u.ID)}
@@ -87,6 +134,14 @@ func (b *budgetAccount) charge(u *Utility) {
 	if u.Cost != nil {
 		b.spend = addSat(b.spend, *u.Cost)
 	}
+	b.lastAtMs = b.wallClockMs()
+}
+
+// chargeTokens meters what a response reported, after the call.
+func (b *budgetAccount) chargeTokens(n int64) {
+	if n > 0 {
+		b.tokens = addSat(b.tokens, n)
+	}
 }
 
 // BudgetUse is a declared budget and what the run used.
@@ -96,7 +151,7 @@ type BudgetUse struct {
 }
 
 func (b *budgetAccount) report() map[string]BudgetUse {
-	used := map[string]int64{"calls": b.calls, "spend": b.spend, "wall_time_ms": b.nowMs()}
+	used := map[string]int64{"calls": b.calls, "spend": b.spend, "wall_time_ms": b.nowMs(), "tokens": b.tokens, "deadline": b.lastAtMs}
 	out := map[string]BudgetUse{}
 	for dim, ceiling := range b.ceilings {
 		out[dim] = BudgetUse{Limit: ceiling, Used: used[dim]}
@@ -105,7 +160,7 @@ func (b *budgetAccount) report() map[string]BudgetUse {
 }
 
 func (b *budgetAccount) state() map[string]any {
-	return map[string]any{"calls": b.calls, "spend": b.spend, "elapsed_ms": b.nowMs()}
+	return map[string]any{"calls": b.calls, "spend": b.spend, "elapsed_ms": b.nowMs(), "tokens": b.tokens, "last_at_ms": b.lastAtMs}
 }
 
 func (b *budgetAccount) restore(state map[string]any) {
@@ -114,4 +169,5 @@ func (b *budgetAccount) restore(state map[string]any) {
 		return n
 	}
 	b.calls, b.spend, b.elapsedMs = get("calls"), get("spend"), get("elapsed_ms")
+	b.tokens, b.lastAtMs = get("tokens"), get("last_at_ms")
 }

@@ -71,10 +71,19 @@ A budget is a Limit, so it lives in the same list and the same digest:
     budget calls <n>          at most n invocations, observations included
     budget wall_time_ms <n>   at most n ms of active run time (approval waits excluded)
     budget spend <n>          sum of Utility.cost over invocations
+    budget tokens <n>         sum of tokens the responses report (usage.total_tokens, or
+                              input_tokens + output_tokens); metered after each call and
+                              enforced before the next: once used >= n nothing else runs
+    budget deadline <epoch_ms> absolute wall-clock instant; checked before every invocation,
+                              approval waits included (wall_time_ms excludes them)
 
 A budget is checked before every invocation and charged when the call is
 attempted, so an exhausted budget stops the run before the call and the run
-ends `blocked`. Under a spend budget a utility with undeclared cost (`null`)
+ends `blocked`. Tokens cannot be known before a call, so a tokens budget
+bounds the run to the ceiling plus at most one invocation's own usage; the
+usage each response reported is recorded in that invocation's evidence
+source (`tokens`) so a verifier re-sums it. A deadline is judged on the wall
+clock; the record keeps the instant of the last invocation. Under a spend budget a utility with undeclared cost (`null`)
 is refused. One dimension declared twice is `budget.conflict`; budgets do not
 take part in last-match-wins. Wall time also caps each call's timeout. Use is
 persisted with the run, survives approval resume and is reported in
