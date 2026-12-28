@@ -44,7 +44,13 @@ KINDS = {"goal": Goal, "limit": Limit, "utility": Utility, "evidence_requirement
 
 
 class ResolutionError(ValueError):
-    """A ref could not be resolved, or resolved to content that does not match its digest."""
+    """A ref could not be resolved, or resolved to content that does not match its digest.
+
+    `code` is stable within composition 0.2: malformed, not_found, kind_mismatch, digest_mismatch, invalid_node."""
+
+    def __init__(self, message: str, code: str = "malformed") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class Ref(BaseModel):
@@ -119,11 +125,11 @@ def _lookup(ref: Ref, definitions: Dict[str, Dict[str, Any]], store: Optional[Pa
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
             except ValueError as e:
-                raise ResolutionError(f"{ref.ref}: store file is not JSON ({e.__class__.__name__})") from e
+                raise ResolutionError(f"{ref.ref}: store file is not JSON ({e.__class__.__name__})", "invalid_node") from e
             if not isinstance(data, dict):
-                raise ResolutionError(f"{ref.ref}: store file is not an object")
+                raise ResolutionError(f"{ref.ref}: store file is not an object", "invalid_node")
             return data
-    raise ResolutionError(f"{ref.ref}: not found in definitions" + (f" or store {store}" if store else ""))
+    raise ResolutionError(f"{ref.ref}: not found in definitions" + (f" or store {store}" if store else ""), "not_found")
 
 
 def _resolve_one(ref: Ref, definitions: Dict[str, Dict[str, Any]], store: Optional[Path]) -> BaseModel:
@@ -132,10 +138,10 @@ def _resolve_one(ref: Ref, definitions: Dict[str, Dict[str, Any]], store: Option
     try:
         node = model.model_validate(raw)
     except ValueError as e:
-        raise ResolutionError(f"{ref.ref}: content is not a valid {ref.kind} ({e.__class__.__name__})") from e
+        raise ResolutionError(f"{ref.ref}: content is not a valid {ref.kind} ({e.__class__.__name__})", "invalid_node") from e
     actual = ir.digest(node)
     if actual != f"sha256:{ref.hex}":
-        raise ResolutionError(f"{ref.ref}: content digest {actual} does not match the ref")
+        raise ResolutionError(f"{ref.ref}: content digest {actual} does not match the ref", "digest_mismatch")
     return node
 
 
@@ -144,10 +150,12 @@ def resolve(doc: Composition, store: Optional[Path] = None) -> Tuple[Contract, L
     Fails closed on a missing ref, a kind mismatch, invalid content or a digest mismatch."""
     resolved: List[str] = []
 
-    def each(items: List[Any]) -> List[Any]:
+    def each(items: List[Any], kind: str) -> List[Any]:
         out = []
         for item in items:
             if isinstance(item, Ref):
+                if item.kind != kind:
+                    raise ResolutionError(f"{item.ref}: a {item.kind} ref cannot appear among {kind}s", "kind_mismatch")
                 out.append(_resolve_one(item, doc.definitions, store))
                 resolved.append(item.ref)
             else:
@@ -156,14 +164,26 @@ def resolve(doc: Composition, store: Optional[Path] = None) -> Tuple[Contract, L
 
     contract = Contract(
         id=doc.id,
-        goals=each(doc.goals),
-        limits=each(doc.limits),
-        utilities=each(doc.utilities),
-        evidence_requirements=each(doc.evidence_requirements),
+        goals=each(doc.goals, "goal"),
+        limits=each(doc.limits, "limit"),
+        utilities=each(doc.utilities, "utility"),
+        evidence_requirements=each(doc.evidence_requirements, "evidence_requirement"),
         evidence_policy=doc.evidence_policy,
     )
     return contract, resolved
 
 
 def load_composition(text: str) -> Composition:
-    return Composition.model_validate_json(text)
+    try:
+        return Composition.model_validate_json(text)
+    except ValueError as e:
+        raise ResolutionError(f"not a composition {COMPOSITION_VERSION} document ({e.__class__.__name__})", "malformed") from e
+
+
+def resolve_document(data: Dict[str, Any], store: Optional[Path] = None) -> Tuple[Contract, List[str]]:
+    """Validate and resolve an already-decoded composition document."""
+    try:
+        doc = Composition.model_validate(data)
+    except ValueError as e:
+        raise ResolutionError(f"not a composition {COMPOSITION_VERSION} document ({e.__class__.__name__})", "malformed") from e
+    return resolve(doc, store)

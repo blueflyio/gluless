@@ -96,8 +96,9 @@ Owner: refinery. Bead: hq-5sfao.
   Goals, Limits, Utilities and EvidenceRequirements by content digest
   (`<kind>://<name>@sha256:<hex>`) and resolve, fail-closed, into a frozen
   IR 0.1 contract before digesting. `gluless publish` writes a node into a
-  content-addressed store; `gluless resolve` resolves a document. Python
-  only; the Go `Resolve` and a conformance `compose/` family remain on #59.
+  content-addressed store; `gluless resolve` resolves a document. Go
+  `ResolveComposition` resolves identically; conformance `compose/` (8 cases)
+  is passed by both runtimes.
 
 ## Later
 

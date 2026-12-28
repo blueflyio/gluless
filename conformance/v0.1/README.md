@@ -13,6 +13,7 @@ Two families, named for the plan's authority tests:
 | **SACT** `sact/` | Can the contract express a forbidden effect? | Every `reject` case is refused **before any I/O** with the expected violation `code`; every `accept` case has no violations |
 | **DACT** `dact/` | Did a run execute an unauthorized invocation? | The scripted server's **own call log** equals `expect.calls`, the run ends in `expect.status`, and no logged call lacks authority |
 | **VERIFY** `verify/` | Does a run record prove what it claims, offline? | `Verify(contract, record)` reaches `expect.verified` and fails exactly the checks in `expect.failed` |
+| **COMPOSE** `compose/` | Does a composition document resolve to exactly the contract its refs name? | Resolution yields `expect.resolved` (refs in document order) and `expect.contract_ref`; a reject case fails closed with `expect.error` |
 
 ## SACT case
 
@@ -114,6 +115,31 @@ is verified only when all pass:
 | `GOALS` | Every goal holds on that observation's claim |
 | `EVIDENCE_POLICY` | Each required assertion, re-evaluated on that claim plus the check's `response` facts, matches the recorded result and holds |
 | `STATUS` | The record's status is `satisfied` |
+
+## COMPOSE case
+
+Added after v0.1.1 and additive: no SACT, DACT or VERIFY file changed.
+
+```json
+{ "name": "...", "description": "...",
+  "document": { composition 0.2 document, every ref defined inline in "definitions" },
+  "expect": { "resolved": ["<ref>", ...], "contract_ref": "<id>@sha256:<hex>" } | { "error": "<code>" } }
+```
+
+A ref is `<kind>://<name>@sha256:<hex>` with kind `goal`, `limit`, `utility` or
+`evidence_requirement`; the hex is the IR canonical digest of the node (the
+same form behind every other digest). Resolution produces an IR 0.1 contract
+whose identity is computed over resolved content. Cases are self-contained so
+no store is required; a runtime with a content-addressed store resolves the
+same way from `<hex>.json` files. Error codes (stable within composition 0.2):
+
+| Code | Meaning |
+|------|---------|
+| `malformed` | Not a composition document: unknown key, wrong `composition_version`, ref outside the grammar, `definitions` key that is not a ref |
+| `not_found` | A ref with no definition and no store entry |
+| `kind_mismatch` | A ref of one kind in another kind's list |
+| `digest_mismatch` | The named content does not hash to the ref's hex |
+| `invalid_node` | The content is not a valid node of that kind, or the resolved contract is not valid IR 0.1 |
 
 In the DACT harness, a runtime also verifies its own persisted record after
 every case: it verifies exactly when the run ended `satisfied`.

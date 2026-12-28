@@ -1,0 +1,84 @@
+{
+  "description": "A limit ref in the goals list fails closed.",
+  "document": {
+    "composition_version": "0.2.0",
+    "definitions": {
+      "evidence_requirement://org.healthy@sha256:5570f469b68fbcd58875e06d89c9f41ad1469d5fb0f08cc1d9f3294951264ab4": {
+        "assertion": "services.api.status == healthy",
+        "description": null,
+        "id": "e0",
+        "version": "1.0.0"
+      },
+      "goal://deployment.healthy@sha256:a90c277a7d95beba78368ba119df8255bb5195c82947e4016d06361bf565b871": {
+        "description": null,
+        "expression": "services.api.status == healthy",
+        "id": "healthy",
+        "version": "1.0.0"
+      },
+      "limit://org.allow-list@sha256:e1d6699b5f3ef05b6b27eedbc67e3436e9a9b6d13d407d80380237bbdc30d4ff": {
+        "action_pattern": "allow Svc.services.list",
+        "description": null,
+        "id": "allow-list",
+        "version": "1.0.0"
+      },
+      "limit://org.deny-all@sha256:5f5ea59ea2d7612816ceeba4740ad7593de3dee330cc74b0aae1e9fe63effaa9": {
+        "action_pattern": "deny *",
+        "description": null,
+        "id": "deny-all",
+        "version": "1.0.0"
+      },
+      "utility://svc.list@sha256:f861d2defd77118484ba6caed1de96ab8e8b070a2bf394cacabf2c8cb5b0533b": {
+        "auth": [],
+        "cost": null,
+        "description": "",
+        "id": "Svc.services.list",
+        "name": "services.list",
+        "namespace": "Svc",
+        "provenance": {},
+        "side_effects": "read",
+        "transport": {
+          "deprecated": false,
+          "method": "GET",
+          "parameters": [],
+          "path": "/services",
+          "request_body": null,
+          "responses": {},
+          "servers": [],
+          "type": "openapi"
+        },
+        "type": "read",
+        "version": "0.0.0"
+      }
+    },
+    "evidence_policy": {
+      "required": [
+        "e0"
+      ]
+    },
+    "evidence_requirements": [
+      {
+        "ref": "evidence_requirement://org.healthy@sha256:5570f469b68fbcd58875e06d89c9f41ad1469d5fb0f08cc1d9f3294951264ab4"
+      }
+    ],
+    "goals": [
+      {
+        "ref": "limit://org.deny-all@sha256:5f5ea59ea2d7612816ceeba4740ad7593de3dee330cc74b0aae1e9fe63effaa9"
+      }
+    ],
+    "id": "c",
+    "limits": [
+      {
+        "ref": "limit://org.allow-list@sha256:e1d6699b5f3ef05b6b27eedbc67e3436e9a9b6d13d407d80380237bbdc30d4ff"
+      }
+    ],
+    "utilities": [
+      {
+        "ref": "utility://svc.list@sha256:f861d2defd77118484ba6caed1de96ab8e8b070a2bf394cacabf2c8cb5b0533b"
+      }
+    ]
+  },
+  "expect": {
+    "error": "kind_mismatch"
+  },
+  "name": "reject-kind-mismatch"
+}

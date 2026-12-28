@@ -328,13 +328,9 @@ def resolve_document(document_path: Path, store: Optional[Path], out: Optional[P
 
     try:
         doc = compose.load_composition(document_path.read_text(encoding="utf-8"))
-    except ValueError as e:
-        print(f"PARSE=FAIL not a composition 0.2 document: {e.__class__.__name__}")
-        return 1
-    try:
         contract, resolved = compose.resolve(doc, store)
     except compose.ResolutionError as e:
-        print(f"RESOLVE=FAIL {e}")
+        print(f"RESOLVE=FAIL code={e.code} {e}")
         return 1
     except ValueError as e:
         print(f"RESOLVE=FAIL resolved contract is not valid IR 0.1 ({e.__class__.__name__})")
