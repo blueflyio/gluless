@@ -309,6 +309,10 @@ def _build_parser() -> argparse.ArgumentParser:
     diff_p.add_argument("--openapi", default="", help="Local OpenAPI file, only to bind .glu contracts")
     diff_p.add_argument("--json", action="store_true", help="Emit the record as JSON instead of lines")
     diff_p.add_argument("--fail-on-widening", action="store_true", help="Exit 2 when any Utility gains authority (a CI gate)")
+    render_p = sub.add_parser("render", help="Project a contract IR to canonical .glu text (text is a projection, the IR is the source)")
+    render_p.add_argument("--contract", required=True, help="Contract IR JSON")
+    render_p.add_argument("--out", default="", help="Write the .glu here (stdout otherwise)")
+    render_p.add_argument("--check", action="store_true", help="Exit 2 unless the text re-parses to the same digest (ROUNDTRIP=EXACT)")
     return parser
 
 
@@ -348,6 +352,27 @@ def diff_report(before_path: Path, after_path: Path, openapi_path: Optional[Path
     if fail_on_widening and report.widening:
         return 2
     return 0
+def render_glu(contract_path: Path, out: Optional[Path], check: bool) -> int:
+    """Project IR to .glu, prove the round trip by digest, and name every loss."""
+    from gluless import render as projection
+
+    try:
+        contract = ir.load_contract(contract_path.read_text(encoding="utf-8"))
+    except ValueError as e:
+        print(f"PARSE=FAIL not an IR v0.1 contract: {e.__class__.__name__}")
+        return 1
+    text, exact, again = projection.roundtrip(contract)
+    if out is not None:
+        out.write_text(text, encoding="utf-8")
+        print(f"WROTE {out}")
+    else:
+        sys.stdout.write(text)
+    print(f"CONTRACT_REF={ir.contract_id_ref(contract)}")
+    print(f"PROJECTION_REF={ir.contract_id_ref(again) if again is not None else 'unparseable'}")
+    print(f"ROUNDTRIP={'EXACT' if exact else 'PROJECTION'}")
+    for loss in projection.losses(contract):
+        print(f"LOSS {loss}")
+    return 0 if exact or not check else 2
 
 
 def surface_report(contract_path: Path, openapi_path: Optional[Path] = None, as_json: bool = False) -> int:
@@ -517,6 +542,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                 return EX_CONFIG
             openapi = Path(args.openapi).expanduser().resolve()
         return diff_report(before_path, after_path, openapi, bool(args.json), bool(args.fail_on_widening))
+    if args.command == "render":
+        contract_path = Path(args.contract).expanduser().resolve()
+        if not contract_path.is_file():
+            print(f"contract not found: {contract_path}", file=sys.stderr)
+            return EX_CONFIG
+        return render_glu(contract_path, Path(args.out).expanduser().resolve() if args.out.strip() else None, bool(args.check))
     return 2
 
 
