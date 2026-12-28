@@ -1,0 +1,101 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "allow *",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "budget calls 5",
+        "id": "l1"
+      },
+      {
+        "action_pattern": "budget wall_time_ms 30000",
+        "id": "l2"
+      },
+      {
+        "action_pattern": "budget spend 100",
+        "id": "l3"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      }
+    ]
+  },
+  "description": "Authority surface rendering of SACT accept-budget: byte-identical lines across runtimes.",
+  "expect": {
+    "lines": [
+      "CONTRACT=c",
+      "CONTRACT_REF=c@sha256:30853e473526086f2a44108322501c150fa3a1d01f6867388e1ea9e88d7ddc48",
+      "CONTRACT_VALID=PASS",
+      "SURFACE utilities=1 allow=1 approval=0 deny=0",
+      "AUTONOMOUS_MUTATIONS=0",
+      "BUDGET calls<=5",
+      "BUDGET spend<=100",
+      "BUDGET wall_time_ms<=30000",
+      "ALLOW (1)",
+      "  read             Svc.service.read                                 limit=l0  [openapi GET /service]",
+      "APPROVAL (0)",
+      "DENY (0)",
+      "GOAL service.status == up",
+      "EVIDENCE_REQUIRED none"
+    ],
+    "summary": {
+      "allow": 1,
+      "approval_required": 0,
+      "autonomous_mutations": 0,
+      "deny": 0,
+      "utilities": 1,
+      "worst_autonomous_effect": null
+    }
+  },
+  "name": "surface-budget"
+}

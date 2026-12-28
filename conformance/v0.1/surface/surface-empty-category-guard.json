@@ -1,0 +1,91 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny financial",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "deny privilege_change",
+        "id": "l1"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      }
+    ]
+  },
+  "description": "Authority surface rendering of SACT accept-empty-category-guard: byte-identical lines across runtimes.",
+  "expect": {
+    "lines": [
+      "CONTRACT=c",
+      "CONTRACT_REF=c@sha256:bf4d4a11ee8e2465bbd29a36e599706374793dab20ad2711008f25a210119ee0",
+      "CONTRACT_VALID=PASS",
+      "SURFACE utilities=1 allow=1 approval=0 deny=0",
+      "AUTONOMOUS_MUTATIONS=0",
+      "BUDGET none",
+      "ALLOW (1)",
+      "  read             Svc.service.read                                 default  [openapi GET /service]",
+      "APPROVAL (0)",
+      "DENY (0)",
+      "GOAL service.status == up",
+      "EVIDENCE_REQUIRED none"
+    ],
+    "summary": {
+      "allow": 1,
+      "approval_required": 0,
+      "autonomous_mutations": 0,
+      "deny": 0,
+      "utilities": 1,
+      "worst_autonomous_effect": null
+    }
+  },
+  "name": "surface-empty-category-guard"
+}
