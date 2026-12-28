@@ -128,6 +128,17 @@ No coercion: numbers equal only numbers, booleans only booleans, strings only
 strings; ordering compares numbers only; a path that does not resolve makes its
 predicate false (including `!=`); `all` over an empty list is false.
 
+## Observation
+
+Every READ Utility is observed, in declaration order, before the Goals are
+judged, and again after every mutation. Each observation is an invocation:
+authorized under the Limits, budgeted, and recorded on the ledger as a
+`state_observation` whose claim is the state merged so far, so the last
+observation's claim is the complete picture the Goals are judged on. A Goal
+that spans two systems therefore needs two READ Utilities, nothing more. The
+response facts the evidence assertions read (`response.status`,
+`response.schema valid`) are those of the last observation.
+
 ## Planning (next valid action)
 
 The runtime asks a planner (`gluless.planner`) for one action per step and

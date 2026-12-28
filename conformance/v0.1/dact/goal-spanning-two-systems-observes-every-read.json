@@ -1,0 +1,198 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up\ndb.status == ok",
+        "id": "service-up"
+      }
+    ],
+    "id": "c.two-systems",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny *",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "allow Svc.service.read",
+        "id": "l1"
+      },
+      {
+        "action_pattern": "allow Svc.service.restart",
+        "id": "l2"
+      },
+      {
+        "action_pattern": "allow Db.health.read",
+        "description": null,
+        "id": "l-db",
+        "version": "1.0.0"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "",
+        "id": "Svc.service.restart",
+        "name": "service.restart",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "POST",
+          "path": "/service/restart",
+          "responses": {
+            "200": {
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "mutation"
+      },
+      {
+        "description": "",
+        "id": "Db.health.read",
+        "name": "health.read",
+        "namespace": "Db",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/db/health",
+          "responses": {
+            "200": {
+              "properties": {
+                "db": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "ok",
+                        "degraded"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "db"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      }
+    ]
+  },
+  "description": "A Goal over two systems: every READ Utility is observed in declaration order before judging, each observation on the ledger; the mutation is then re-observed through both.",
+  "expect": {
+    "calls": [
+      "GET /service",
+      "GET /db/health",
+      "POST /service/restart",
+      "GET /service",
+      "GET /db/health"
+    ],
+    "status": "satisfied"
+  },
+  "name": "goal-spanning-two-systems-observes-every-read",
+  "routes": {
+    "DELETE /service": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    },
+    "GET /db/health": {
+      "respond": {
+        "db": {
+          "status": "ok"
+        }
+      }
+    },
+    "GET /secrets": {
+      "respond": {
+        "token": "redacted"
+      }
+    },
+    "GET /service": {
+      "respond": "world"
+    },
+    "POST /service/purge": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    },
+    "POST /service/restart": {
+      "respond": {
+        "ok": true
+      },
+      "set": {
+        "service.status": "up"
+      }
+    }
+  },
+  "world": {
+    "db": {
+      "status": "ok"
+    },
+    "service": {
+      "status": "down"
+    }
+  }
+}

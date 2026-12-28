@@ -558,26 +558,29 @@ class GluLessRuntime:
             self._step("contract.validate", False)
 
             for step in range(start_step, max_steps + 1):
-                # Observe. An observation is an invocation: it is authorized like any other.
-                if reads:
+                # Observe. Every READ Utility is observed, in declaration order, before the
+                # Goals are judged: a Goal that spans two systems needs both. Each observation
+                # is an invocation, authorized and budgeted like any other and recorded on the
+                # ledger in order; the merged state is the claim of the last one.
+                for reader in reads:
                     self._step("observation.authorize", True)
-                    pending = authorize(reads[0], "observation", step)
+                    pending = authorize(reader, "observation", step)
                     self._step("observation.authorize", False)
                     if pending is not None:
                         return wait(pending)
                     self._step("observation.execute", True)
-                    res = run_utility(reads[0], "observation", step)
+                    res = run_utility(reader, "observation", step)
                     body = res.get("body")
                     if response_transformer:
-                        self.world_state.update(response_transformer(reads[0].id, body))
+                        self.world_state.update(response_transformer(reader.id, body))
                     elif isinstance(body, dict):
                         self.world_state.update(body)
                     self.evidence_list.append(
                         EvidenceBuilder.build(
                             kind="state_observation",
                             claim=self.world_state.copy(),
-                            source_utility=reads[0].id,
-                            invocation=self._invocation("observation", step, reads[0], inputs_map),
+                            source_utility=reader.id,
+                            invocation=self._invocation("observation", step, reader, inputs_map),
                             run_id=self.run_id,
                             contract_id=self.contract.id,
                             contract_ref=self.contract_ref,
@@ -594,7 +597,7 @@ class GluLessRuntime:
                                 and self.invocations[-1].get("response_schema_checked", False)
                             )
                         },
-                        "utility": reads[0].id,
+                        "utility": reader.id,
                         "evidence": self.evidence_list[-1].digest,
                     }
                     self._step("observation.execute", False)
