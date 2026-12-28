@@ -303,7 +303,51 @@ def _build_parser() -> argparse.ArgumentParser:
 
     keygen_p = sub.add_parser("keygen", help="Create an Ed25519 runtime identity: writes the 32-byte seed, prints its did:key")
     keygen_p.add_argument("--out", required=True, help="Seed file to create (mode 0600); point GLULESS_SIGNING_KEY_FILE at it. Never commit it")
+    diff_p = sub.add_parser("diff", help="Contract Decision Record: what changed in authority between two contracts")
+    diff_p.add_argument("--before", required=True, help="Contract IR JSON (or .glu with --openapi)")
+    diff_p.add_argument("--after", required=True, help="Contract IR JSON (or .glu with --openapi)")
+    diff_p.add_argument("--openapi", default="", help="Local OpenAPI file, only to bind .glu contracts")
+    diff_p.add_argument("--json", action="store_true", help="Emit the record as JSON instead of lines")
+    diff_p.add_argument("--fail-on-widening", action="store_true", help="Exit 2 when any Utility gains authority (a CI gate)")
     return parser
+
+
+def _load_any_contract(contract_path: Path, openapi_path: Optional[Path]):
+    """IR JSON, or a .glu bound offline against a local OpenAPI file. Returns (contract, error_line)."""
+    if contract_path.suffix == ".glu":
+        if openapi_path is None:
+            return None, "PARSE=FAIL a .glu contract needs --openapi (local file) to bind its Utilities; or pass the IR JSON"
+        return _bind_utilities(parse_file(str(contract_path)), openapi_path, offline_only=True), None
+    try:
+        return ir.load_contract(contract_path.read_text(encoding="utf-8")), None
+    except ValueError as e:
+        return None, f"PARSE=FAIL not an IR v0.1 contract: {e.__class__.__name__}"
+
+
+def diff_report(before_path: Path, after_path: Path, openapi_path: Optional[Path], as_json: bool, fail_on_widening: bool) -> int:
+    """Contract Decision Record between two contracts. Exit 0 unchanged or narrowed; 2 when
+    --fail-on-widening and authority grew; 1 when either side is invalid."""
+    from gluless.diff import diff as _diff
+
+    before, err = _load_any_contract(before_path, openapi_path)
+    if err:
+        print(err)
+        return 1
+    after, err = _load_any_contract(after_path, openapi_path)
+    if err:
+        print(err)
+        return 1
+    report = _diff(before, after)
+    if as_json:
+        print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
+    else:
+        for line in report.lines():
+            print(line)
+    if not (report.before_valid and report.after_valid):
+        return 1
+    if fail_on_widening and report.widening:
+        return 2
+    return 0
 
 
 def surface_report(contract_path: Path, openapi_path: Optional[Path] = None, as_json: bool = False) -> int:
@@ -459,6 +503,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"SIGNER={signer.did}")
         print(f"KEY_FILE={out}")
         return 0
+    if args.command == "diff":
+        before_path = Path(args.before).expanduser().resolve()
+        after_path = Path(args.after).expanduser().resolve()
+        for p in (before_path, after_path):
+            if not p.is_file():
+                print(f"contract not found: {p}", file=sys.stderr)
+                return EX_CONFIG
+        openapi = None
+        if args.openapi:
+            if args.openapi.startswith(("http://", "https://")):
+                print("diff is offline: --openapi must be a local file", file=sys.stderr)
+                return EX_CONFIG
+            openapi = Path(args.openapi).expanduser().resolve()
+        return diff_report(before_path, after_path, openapi, bool(args.json), bool(args.fail_on_widening))
     return 2
 
 
