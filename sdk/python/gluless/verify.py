@@ -58,9 +58,10 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from gluless import goals, ir, validate
+from gluless import goals, ir, signing, validate
+from gluless import goals as goal_lang
 from gluless.evidence import EVIDENCE_FORMAT, INVOCATION_KEYS, evidence_digest, evidence_id, ledger_genesis
-from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitEvaluator
+from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, EFFECT_UNPROVEN, LimitEvaluator
 from gluless.models import IR_VERSION, Contract, UtilityType
 
 #: Evidence kinds that stand for one invocation each.
@@ -156,19 +157,19 @@ def _budget_used(record: Dict[str, Any], dim: str) -> Any:
     return budget.get("elapsed_ms" if dim == "wall_time_ms" else dim)
 
 
-def verify(contract: Contract, record: Any, head: Optional[str] = None) -> Report:
+def verify(contract: Contract, record: Any, head: Optional[str] = None, signer: Optional[str] = None) -> Report:
     """Re-derive the run's verdict. `head` pins the ledger head published when
     the run ended (empty means no pin); without it the chain is checked for
     internal consistency only."""
     report = Report()
     try:
-        _verify(contract, record, report, head or None)
+        _verify(contract, record, report, head or None, signer or None)
     except Exception as e:  # noqa: BLE001 - a verifier fails closed, it never raises
         report.checks.append(Check("RECORD", False, f"verifier could not read the record: {e.__class__.__name__}"))
     return report
 
 
-def _verify(contract: Contract, record: Any, report: Report, head: Optional[str]) -> None:
+def _verify(contract: Contract, record: Any, report: Report, head: Optional[str], signer: Optional[str] = None) -> None:
     add = lambda name, ok, detail="": report.checks.append(Check(name, bool(ok), detail))  # noqa: E731
 
     if not isinstance(record, dict):
@@ -282,6 +283,36 @@ def _verify(contract: Contract, record: Any, report: Report, head: Optional[str]
         unused.remove(match)
     add("AUTHORITY", not problems, "; ".join(problems) if problems else
         f"{invocations} invocations permitted, {len(approvals) - len(unused)} by approval")
+
+    # UNPROVEN: markers are reported; an unproven goal can never have been satisfied
+    # autonomously and an unproven utility can never have been invoked.
+    unproven_goals = [g.id for g in contract.goals if goal_lang.is_unproven(g.expression)]
+    unproven_utils = [u.id for u in contract.utilities if evaluator.evaluate(u).effect == EFFECT_UNPROVEN]
+    invoked_ids = {e["source"].get("utility") for e in evidence if e.get("kind") in _INVOCATION_KINDS and isinstance(e.get("source"), dict)}
+    executed = [uid for uid in unproven_utils if uid in invoked_ids]
+    unproven_problems: List[str] = []
+    if unproven_goals and record.get("status") == "satisfied":
+        unproven_problems.append(f"goal(s) {', '.join(unproven_goals)} are UNPROVEN but the record claims satisfied")
+    if executed:
+        unproven_problems.append(f"UNPROVEN utility(ies) {', '.join(executed)} were invoked")
+    markers = [f"goal {g}" for g in unproven_goals] + [f"utility {u}" for u in unproven_utils]
+    add("UNPROVEN", not unproven_problems, "; ".join(unproven_problems) if unproven_problems else
+        ("markers: " + ", ".join(markers) if markers else "no UNPROVEN markers"))
+
+    # SIGNATURE: who produced the record. Absent attestation passes unless a signer is required.
+    attestation = record.get("attestation")
+    if attestation is None:
+        add("SIGNATURE", signer is None, "record is unsigned" + (f"; signer {signer} required" if signer else ""))
+    else:
+        try:
+            who = signing.verify_attestation(attestation, ref, run, record.get("ledger_head"), record.get("status"))
+        except signing.SigningError as e:
+            add("SIGNATURE", False, str(e))
+        else:
+            if signer is not None and who != signer:
+                add("SIGNATURE", False, f"signed by {who}, not the required {signer}")
+            else:
+                add("SIGNATURE", True, f"signed by {who}")
 
     # BUDGET: re-counted from the evidence, not taken from the record's own report.
     ceilings = LimitEvaluator.budgets(contract)

@@ -122,7 +122,8 @@ Result statuses: `satisfied | blocked | waiting_for_approval | failed`.
 | Offline proof check `gluless verify` (Python and Go `Verify`) | Done: re-derives a run's verdict from its record and the contract, no network; evidence and approvals form a hash-chained ledger whose head `prove` prints |
 | Authority surface `gluless surface` (Python and Go `ComputeSurface`) | Done: before any run, every Utility with its decision (allow, approval, deny), effect class, the limit that decided it, autonomous mutations and budget ceilings; same evaluator the runtime uses; both runtimes render byte-identical reports |
 | Composition by Reference (`gluless publish`, `gluless resolve`, `api/composition.schema.json`) | Done (Python and Go `ResolveComposition`): Goals, Limits, Utilities and EvidenceRequirements referenced as `<kind>://<name>@sha256:<hex>`, resolved from inline definitions or a content-addressed store into a frozen IR 0.1 contract; digest mismatch fails closed; conformance COMPOSE family (8 cases) passed by both runtimes |
-| Conformance suite v0.1 (22 SACT, 27 DACT, VERIFY and COMPOSE families) | Done |
+| Signed run records and UNPROVEN marker | Done (Python and Go): Ed25519 `did:key` attestation over (contract, run, ledger_head, status), `gluless keygen`, `verify --signer`; `unproven <selector>` Limits and `unproven <expr>` Goals block autonomous execution before I/O and are reported by surface and verify |
+| Conformance suite v0.1 (24 SACT, 30 DACT, VERIFY and COMPOSE families) | Done |
 | Second runtime (Go, `sdk/go`) passing conformance v0.1 | Done (OpenAPI; refuses MCP and A2A before any call) |
 | Production run in Factory via `gluless-prove` (G2) | Waiting on the Factory deploy |
 

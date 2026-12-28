@@ -27,6 +27,7 @@ gluless = "gluless.cli:main"
 mcp = ["mcp>=2.0"]
 # Sends imported A2A skills over JSON-RPC with the upstream A2A SDK.
 a2a = ["a2a-sdk>=1.0"]
+sign = ["cryptography>=42.0"]
 dev = [
     "pytest>=8.0.0",
     "ruff>=0.5.0",

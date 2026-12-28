@@ -265,7 +265,7 @@ func TestVerify(t *testing.T) {
 				t.Fatalf("case contract does not decode: %v", violations)
 			}
 			expect := c["expect"].(map[string]any)
-			rep := VerifyHead(contract, c["record"].(map[string]any), strOf(c["head"]))
+			rep := VerifySigned(contract, c["record"].(map[string]any), strOf(c["head"]), strOf(c["signer"]))
 			if rep.Verified() != expect["verified"] {
 				t.Fatalf("verified %v, want %v: %v", rep.Verified(), expect["verified"], rep.Lines())
 			}

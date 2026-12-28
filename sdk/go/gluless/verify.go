@@ -180,12 +180,19 @@ func DecodeRecord(data []byte) (map[string]any, error) { return loadState(data) 
 
 // Verify re-derives the verdict of one run record (decoded with DecodeRecord)
 // against contract c. Malformed input fails a check; it never panics.
-func Verify(c *Contract, record map[string]any) Report { return VerifyHead(c, record, "") }
+func Verify(c *Contract, record map[string]any) Report { return VerifySigned(c, record, "", "") }
 
 // VerifyHead is Verify with the ledger head published when the run ended
 // pinned ("" is no pin): a record re-sealed after any rewrite of its evidence
 // or approvals no longer matches it.
-func VerifyHead(c *Contract, record map[string]any, head string) (rep Report) {
+func VerifyHead(c *Contract, record map[string]any, head string) Report {
+	return VerifySigned(c, record, head, "")
+}
+
+// VerifySigned is VerifyHead that also requires the record's attestation to be
+// signed by `signer` (a did:key); "" requires nothing but still checks any
+// attestation present.
+func VerifySigned(c *Contract, record map[string]any, head string, signer string) (rep Report) {
 	defer func() {
 		if p := recover(); p != nil {
 			rep.Checks = append(rep.Checks, VerifyCheck{Name: "RECORD", Passed: false,
@@ -314,6 +321,8 @@ func VerifyHead(c *Contract, record map[string]any, head string) (rep Report) {
 		utilities[c.Utilities[i].ID] = &c.Utilities[i]
 	}
 	verifyAuthority(c, record, evidence, utilities, ref, run, add)
+	verifyUnproven(c, record, evidence, add)
+	verifySignature(record, ref, run, signer, add)
 
 	// BUDGET: re-counted from the evidence, not taken from the record's report.
 	ceilings, _ := Budgets(c)
@@ -561,4 +570,69 @@ func verifyAuthority(c *Contract, record map[string]any, evidence []map[string]a
 		return
 	}
 	add("AUTHORITY", true, fmt.Sprintf("%d invocations permitted, %d by approval", invocations, len(approvals)-len(unused)))
+}
+
+// UNPROVEN: markers are reported; an unproven goal can never have been satisfied
+// autonomously and an unproven utility can never have been invoked.
+func verifyUnproven(c *Contract, record map[string]any, evidence []map[string]any, add func(string, bool, string)) {
+	var goals, utils, executed, problems, markers []string
+	for _, g := range c.Goals {
+		if IsUnprovenGoal(g.Expression) {
+			goals = append(goals, g.ID)
+			markers = append(markers, "goal "+g.ID)
+		}
+	}
+	invoked := map[string]bool{}
+	for _, ev := range evidence {
+		if _, ok := invocationKinds[strOf(ev["kind"])]; ok {
+			invoked[strOf(mapOf(ev["source"])["utility"])] = true
+		}
+	}
+	for i := range c.Utilities {
+		u := &c.Utilities[i]
+		if Evaluate(c, u).Effect == EffectUnproven {
+			utils = append(utils, u.ID)
+			markers = append(markers, "utility "+u.ID)
+			if invoked[u.ID] {
+				executed = append(executed, u.ID)
+			}
+		}
+	}
+	if len(goals) > 0 && strOf(record["status"]) == "satisfied" {
+		problems = append(problems, "goal(s) "+strings.Join(goals, ", ")+" are UNPROVEN but the record claims satisfied")
+	}
+	if len(executed) > 0 {
+		problems = append(problems, "UNPROVEN utility(ies) "+strings.Join(executed, ", ")+" were invoked")
+	}
+	switch {
+	case len(problems) > 0:
+		add("UNPROVEN", false, strings.Join(problems, "; "))
+	case len(markers) > 0:
+		add("UNPROVEN", true, "markers: "+strings.Join(markers, ", "))
+	default:
+		add("UNPROVEN", true, "no UNPROVEN markers")
+	}
+}
+
+// SIGNATURE: who produced the record. Absent attestation passes unless a signer is required.
+func verifySignature(record map[string]any, ref, run, signer string, add func(string, bool, string)) {
+	att, present := record["attestation"]
+	if m, isMap := att.(map[string]any); !present || att == nil || (isMap && m == nil) {
+		detail := errUnsigned.Error()
+		if signer != "" {
+			detail += "; signer " + signer + " required"
+		}
+		add("SIGNATURE", signer == "", detail)
+		return
+	}
+	who, err := VerifyAttestation(att, ref, run, record["ledger_head"], record["status"])
+	if err != nil {
+		add("SIGNATURE", false, err.Error())
+		return
+	}
+	if signer != "" && who != signer {
+		add("SIGNATURE", false, "signed by "+who+", not the required "+signer)
+		return
+	}
+	add("SIGNATURE", true, "signed by "+who)
 }

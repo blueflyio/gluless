@@ -100,6 +100,13 @@ Owner: refinery. Bead: hq-5sfao.
   `ResolveComposition` resolves identically; conformance `compose/` (8 cases)
   is passed by both runtimes.
 
+- Signing and UNPROVEN: a runtime identity (Ed25519 `did:key`, seed from
+  `GLULESS_SIGNING_KEY_FILE`, `gluless keygen`) attests every snapshot and
+  Result over (contract, run, ledger_head, status); `verify` checks
+  `SIGNATURE` and `--signer` requires an identity. `unproven <selector>`
+  Limits and `unproven <expr>` Goals are markers that refuse autonomous
+  execution before I/O; surface and `verify` (`UNPROVEN`) report them.
+
 ## Later
 
 - GitLab Goal: waits for a GitLab OpenAPI or MCP Utility surface to import; no shell or `glab` glue.

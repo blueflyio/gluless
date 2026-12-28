@@ -13,6 +13,8 @@ const (
 	EffectAllow    = "allow"
 	EffectDeny     = "deny"
 	EffectApproval = "approval_required"
+	// EffectUnproven is a marker, not a decision: the selected Utilities may not run autonomously.
+	EffectUnproven = "unproven"
 	effectBudget   = "budget"
 )
 
@@ -130,7 +132,7 @@ func ParseRule(pattern string) (string, string, error) {
 	}
 	rule := strings.TrimSpace(pattern)
 	for _, p := range []struct{ prefix, effect string }{
-		{"deny ", EffectDeny}, {"allow ", EffectAllow}, {"require approval for ", EffectApproval},
+		{"deny ", EffectDeny}, {"allow ", EffectAllow}, {"require approval for ", EffectApproval}, {"unproven ", EffectUnproven},
 	} {
 		if hasASCIIPrefixFold(rule, p.prefix) {
 			selector := strings.TrimSpace(rule[len(p.prefix):])
@@ -172,7 +174,7 @@ func Matches(selector string, u *Utility) bool {
 func Evaluate(c *Contract, u *Utility) LimitDecision {
 	effect, reason := "", ""
 	var limitID *string
-	verbs := map[string]string{EffectDeny: "Denied", EffectAllow: "Allowed", EffectApproval: "Approval required"}
+	verbs := map[string]string{EffectDeny: "Denied", EffectAllow: "Allowed", EffectApproval: "Approval required", EffectUnproven: "UNPROVEN"}
 	for i := range c.Limits {
 		l := &c.Limits[i]
 		eff, sel, err := ParseRule(l.ActionPattern)

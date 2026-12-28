@@ -8,6 +8,8 @@ EFFECT_ALLOW = "allow"
 EFFECT_DENY = "deny"
 EFFECT_APPROVAL = "approval_required"
 EFFECT_BUDGET = "budget"
+#: Marker, not a decision: the selected Utilities are UNPROVEN and may not run autonomously.
+EFFECT_UNPROVEN = "unproven"
 INT64_MAX = 2**63 - 1
 
 #: Budget dimensions (Budget As Type). `calls` counts invocations, observations
@@ -42,6 +44,7 @@ class LimitEvaluator:
         allow <selector>
         deny <selector>
         require approval for <selector>
+        unproven <selector>            (marker: blocks autonomous execution, reported by surface and verify)
 
     Selector forms:
         *                    everything
@@ -130,6 +133,7 @@ class LimitEvaluator:
             ("deny ", EFFECT_DENY),
             ("allow ", EFFECT_ALLOW),
             ("require approval for ", EFFECT_APPROVAL),
+            ("unproven ", EFFECT_UNPROVEN),
         ):
             if low.startswith(prefix):
                 selector = rule[len(prefix):].strip()
@@ -150,7 +154,7 @@ class LimitEvaluator:
             if self._matches(selector, utility):
                 current_effect = effect
                 current_limit_id = limit.id
-                verb = {EFFECT_DENY: "Denied", EFFECT_ALLOW: "Allowed", EFFECT_APPROVAL: "Approval required"}[effect]
+                verb = {EFFECT_DENY: "Denied", EFFECT_ALLOW: "Allowed", EFFECT_APPROVAL: "Approval required", EFFECT_UNPROVEN: "UNPROVEN"}[effect]
                 current_reason = f"{verb} by limit '{limit.id}' ({limit.action_pattern})"
 
         if current_effect:

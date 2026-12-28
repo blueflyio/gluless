@@ -299,10 +299,29 @@ func (p *goalParser) atEnd() bool {
 	return false
 }
 
+const unprovenPrefix = "unproven "
+
+// IsUnprovenGoal: a goal written `unproven <expr>` is a marker; it parses and
+// evaluates like <expr> but the contract may not run autonomously.
+func IsUnprovenGoal(expression string) bool {
+	return hasASCIIPrefixFold(strings.TrimLeft(expression, " \t\r\n"), unprovenPrefix)
+}
+
+func stripUnproven(expression string) string {
+	if IsUnprovenGoal(expression) {
+		return strings.TrimLeft(expression, " \t\r\n")[len(unprovenPrefix):]
+	}
+	return expression
+}
+
 // ParseGoal parses an expression into a conjunction of predicates.
 func ParseGoal(expression string) ([]*pred, error) {
 	if strings.TrimSpace(expression) == "" {
 		return nil, &GoalSyntaxError{"empty expression"}
+	}
+	expression = stripUnproven(expression)
+	if strings.TrimSpace(expression) == "" {
+		return nil, &GoalSyntaxError{"empty expression after unproven marker"}
 	}
 	p := &goalParser{s: expression}
 	for p.newline() {

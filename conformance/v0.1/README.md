@@ -92,6 +92,7 @@ Added after v0.1.0 and additive: no SACT or DACT file changed.
 { "name": "...", "description": "...", "contract": { IR v0.1 document },
   "record": { run record: RunStore snapshot (run_id, contract_ref, status, evidence[], approvals[], plan[], budget) },
   "head": "sha256:<hex>",   (optional: the ledger head pinned when the run ended)
+  "signer": "did:key:z6Mk...",   (optional: the runtime identity required)
   "expect": { "verified": true | false, "failed": ["<CHECK>", ...] } }
 ```
 
@@ -108,6 +109,8 @@ is verified only when all pass:
 | `CONTRACT_VALID` | The contract has no SACT violation |
 | `EVIDENCE` | Each item is well formed (`kind`, `digest`, `id` strings; `claim`, `source` objects with finite numbers only; `provenance` an object of strings) and its `digest` (IR canonical form over kind, claim, source, provenance) and `id` recompute; provenance names this run and contract ref and carries `evidence_format` `"3"` |
 | `LEDGER` | The evidence is one hash chain: the first item's `provenance.prev` is the run's genesis (`Digest({"contract": ref, "run": run, "ledger": "genesis"})`), each later one's is the digest before it; the last digest equals the record's `ledger_head` and, when the case gives one, `head`. An empty `head` is no pin |
+| `UNPROVEN` | Markers (`unproven <selector>` Limits, `unproven <expr>` Goals) are listed; fails when an UNPROVEN Goal is recorded satisfied or an UNPROVEN Utility was invoked |
+| `SIGNATURE` | An `attestation` present names exactly this record (contract, run, ledger_head, status) and verifies for its `did:key` signer; when the case gives `signer`, that identity is required and an unsigned record fails |
 | `AUTHORITY` | Every invoked utility (one per `state_observation` / `mutation_action`) is in the contract with the matching type; its `source.action` equals the action digest re-derived from `source.step` and `source.inputs`; it is `allow` under the Limits, or `approval_required` with an unused, approved Approval that names this contract, this utility and that action. An Approval counts only with exactly its IR keys plus `digest`, each of its declared type, and a digest that recomputes. Approvals are read from the ledger (`approval` evidence, one per applied Approval); the record's `approvals` list must equal them |
 | `BUDGET` | `calls` and `spend` re-counted from the evidence within their ceilings; `wall_time_ms` as recorded |
 | `PLAN` | Each planning record's digest |

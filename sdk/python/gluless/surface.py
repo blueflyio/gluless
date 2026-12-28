@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional
 
 from gluless import ir
-from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, EFFECT_DENY, LimitEvaluator, LimitRuleError
+from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, EFFECT_DENY, EFFECT_UNPROVEN, LimitEvaluator, LimitRuleError
 from gluless.models import Contract, SideEffectType, UtilityType
 from gluless.validate import validate
 
@@ -91,6 +91,8 @@ class Surface:
                 "allow": len(self.by_decision(EFFECT_ALLOW)),
                 "approval_required": len(self.by_decision(EFFECT_APPROVAL)),
                 "deny": len(self.by_decision(EFFECT_DENY)),
+                "unproven": len(self.by_decision(EFFECT_UNPROVEN)),
+                "unproven_goals": [g for g in self.goals if g.lstrip().lower().startswith("unproven ")],
                 "autonomous_mutations": len(self.autonomous_mutations),
                 "worst_autonomous_effect": self.worst_autonomous_effect,
             },
@@ -108,7 +110,15 @@ class Surface:
         out += [f"VIOLATION={v}" for v in self.violations]
         out.append(
             f"SURFACE utilities={s['utilities']} allow={s['allow']} approval={s['approval_required']} deny={s['deny']}"
+            + (f" unproven={s['unproven']}" if s["unproven"] else "")
         )
+        if s["unproven"] or s["unproven_goals"]:
+            parts = []
+            if s["unproven_goals"]:
+                parts.append(f"{len(s['unproven_goals'])} goal(s)")
+            if s["unproven"]:
+                parts.append(f"{s['unproven']} utility(ies)")
+            out.append("UNPROVEN autonomous execution refused: " + ", ".join(parts))
         out.append(
             f"AUTONOMOUS_MUTATIONS={s['autonomous_mutations']}"
             + (f" worst_effect={s['worst_autonomous_effect']}" if s["worst_autonomous_effect"] else "")
@@ -117,7 +127,9 @@ class Surface:
             out.append(f"BUDGET {dim}<={ceiling}")
         if not self.budgets:
             out.append("BUDGET none")
-        for decision, title in ((EFFECT_ALLOW, "ALLOW"), (EFFECT_APPROVAL, "APPROVAL"), (EFFECT_DENY, "DENY")):
+        for decision, title in ((EFFECT_ALLOW, "ALLOW"), (EFFECT_APPROVAL, "APPROVAL"), (EFFECT_DENY, "DENY"), (EFFECT_UNPROVEN, "UNPROVEN")):
+            if decision == EFFECT_UNPROVEN and not self.by_decision(decision):
+                continue
             group = self.by_decision(decision)
             out.append(f"{title} ({len(group)})")
             order = [e.value for e in EFFECT_ORDER]

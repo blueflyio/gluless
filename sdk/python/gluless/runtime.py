@@ -34,11 +34,12 @@ from gluless import responses as response_validation
 from gluless.bindings import UtilityResolver
 from gluless.budgets import BudgetAccount, BudgetExceededError
 from gluless.evidence import EVIDENCE_FORMAT, Evidence, EvidenceBuilder, ledger_genesis
-from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, LimitDecision, LimitEvaluator
+from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, EFFECT_UNPROVEN, LimitDecision, LimitEvaluator
 from gluless.models import Approval, ApprovalDecision, Contract, Goal, Utility, UtilityType
 from gluless.planner import FirstPlanner, Planner, PlannerError, PlanView, build_menu
 from gluless.results import Result, ResultBuilder
 from gluless.runstore import RunStore
+from gluless.signing import Signer
 
 
 class LimitViolationError(Exception):
@@ -83,8 +84,12 @@ class GluLessRuntime:
         run_id: str = "default-run",
         clock: Callable[[], float] = time.monotonic,
         planner: Optional[Planner] = None,
+        signer: Optional[Signer] = None,
     ):
         self.contract = contract
+        #: Runtime identity. When set, every persisted snapshot and the Result carry an
+        #: attestation over (contract, run, ledger_head, status) signed as its did:key.
+        self.signer: Optional[Signer] = signer if signer is not None else Signer.from_env()
         self.on_event = on_event
         self.thread_id = thread_id
         self.run_id = run_id
@@ -204,7 +209,13 @@ class GluLessRuntime:
             budget=self.budget.report() if self.budget is not None else {},
             plan=self.plan,
             ledger_head=self._ledger_head(),
+            attestation=self._attest(status),
         )
+
+    def _attest(self, status: str) -> Optional[Dict[str, Any]]:
+        if self.signer is None:
+            return None
+        return self.signer.attest(self.contract_ref, self.run_id, self._ledger_head(), status)
 
     def _finish(self, result: Result) -> Result:
         self._emit(
@@ -228,6 +239,7 @@ class GluLessRuntime:
             "budget": self.budget.to_state() if self.budget is not None else {},
             "plan": self.plan,
             "ledger_head": self._ledger_head(),
+            "attestation": self._attest(status),
         }
 
     def _restore(self, state: Dict[str, Any]) -> None:
@@ -450,9 +462,12 @@ class GluLessRuntime:
 
         def authorize(utility: Utility, kind: str, step: int) -> Optional[Dict[str, Any]]:
             """Return None when the invocation may proceed, or the pending approval
-            record when it must stop. Raises LimitViolationError on deny."""
+            record when it must stop. Raises LimitViolationError on deny or UNPROVEN."""
             nonlocal approved_action
             decision = evaluator.evaluate(utility)
+            if decision.effect == EFFECT_UNPROVEN:
+                self.limit_decisions.append(decision)
+                raise LimitViolationError(f"UNPROVEN: {decision.reason}; autonomous execution refused")
             if decision.effect == EFFECT_APPROVAL:
                 action = self._action_digest(kind, step, utility, inputs_map.get(utility.id, {}))
                 if approved_action is not None and approved_action == action:
@@ -523,6 +538,10 @@ class GluLessRuntime:
         try:
             self._step("contract.validate", True)
             validate.check(self.contract)  # SACT: fail before any I/O
+            unproven_goals = [g.id for g in self.contract.goals if goals.is_unproven(g.expression)]
+            if unproven_goals:
+                raise LimitViolationError(
+                    f"UNPROVEN: goal(s) {', '.join(unproven_goals)} are marked unproven; autonomous execution refused")
             if self.budget is None:
                 self.budget = BudgetAccount.for_contract(self.contract, self.clock)
             self.budget.start()

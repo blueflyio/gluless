@@ -316,6 +316,42 @@ digest: `sha256` over the canonical JSON form (sorted keys, no insignificant
 whitespace) of the IR document (`gluless.ir.digest`). `<id>@<digest>` names
 one exact contract.
 
+## UNPROVEN
+
+A marker, not a decision. It lives in existing fields so IR 0.1 stays frozen:
+
+```text
+limit:  unproven <selector>        the selected Utilities are UNPROVEN
+goal:   unproven <expression>      the Goal is UNPROVEN (it still parses and evaluates as <expression>)
+```
+
+A contract carrying an UNPROVEN Goal never starts: the run ends `blocked`
+before any I/O. An UNPROVEN Utility is refused when proposed, before anything
+is sent. `gluless surface` reports the markers (`SURFACE ... unproven=N`,
+`UNPROVEN autonomous execution refused: ...`, an `UNPROVEN (N)` group), and
+`verify` runs an `UNPROVEN` check that fails when an UNPROVEN Goal is recorded
+as satisfied or an UNPROVEN Utility was invoked. Removing the marker is a
+contract change and changes the contract digest.
+
+## Attestation (signed run records)
+
+The ledger head is an integrity digest. An attestation binds it to a runtime
+identity: an Ed25519 signature (`cryptography` in Python, `crypto/ed25519` in
+Go, no custom crypto) as a W3C `did:key` (multicodec `0xed01`, base58btc) over
+the IR canonical form of
+
+```json
+{"contract": "<id>@sha256:<hex>", "run": "<run id>", "ledger_head": "sha256:<hex>", "status": "<status>"}
+```
+
+carried on the record as `attestation: {signer, payload, signature}`
+(signature base64url, no padding). A runtime signs when
+`GLULESS_SIGNING_KEY_FILE` names a 32-byte seed (`gluless keygen` writes one;
+the operator resolves it from a secret store, never the repository). `verify`
+runs a `SIGNATURE` check: an attestation present must name exactly this record
+and verify for its signer; `--signer did:key:...` additionally requires that
+identity, and an unsigned record then fails.
+
 ## Composition by Reference (IR 0.2 composition documents)
 
 A contract is assembled from shared parts, never by copying them. A

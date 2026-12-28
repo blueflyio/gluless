@@ -145,7 +145,28 @@ func (s Surface) Lines() []string {
 		out = append(out, "VIOLATION="+v)
 	}
 	allow, appr, deny := s.byDecision(EffectAllow), s.byDecision(EffectApproval), s.byDecision(EffectDeny)
-	out = append(out, fmt.Sprintf("SURFACE utilities=%d allow=%d approval=%d deny=%d", len(s.Entries), len(allow), len(appr), len(deny)))
+	unproven := s.byDecision(EffectUnproven)
+	unprovenGoals := 0
+	for _, g := range s.Goals {
+		if IsUnprovenGoal(g) {
+			unprovenGoals++
+		}
+	}
+	surfaceLine := fmt.Sprintf("SURFACE utilities=%d allow=%d approval=%d deny=%d", len(s.Entries), len(allow), len(appr), len(deny))
+	if len(unproven) > 0 {
+		surfaceLine += fmt.Sprintf(" unproven=%d", len(unproven))
+	}
+	out = append(out, surfaceLine)
+	if len(unproven) > 0 || unprovenGoals > 0 {
+		parts := []string{}
+		if unprovenGoals > 0 {
+			parts = append(parts, fmt.Sprintf("%d goal(s)", unprovenGoals))
+		}
+		if len(unproven) > 0 {
+			parts = append(parts, fmt.Sprintf("%d utility(ies)", len(unproven)))
+		}
+		out = append(out, "UNPROVEN autonomous execution refused: "+strings.Join(parts, ", "))
+	}
 	line := fmt.Sprintf("AUTONOMOUS_MUTATIONS=%d", len(s.AutonomousMutations()))
 	if w := s.WorstAutonomousEffect(); w != "" {
 		line += " worst_effect=" + w
@@ -165,7 +186,10 @@ func (s Surface) Lines() []string {
 	for _, grp := range []struct {
 		title   string
 		entries []SurfaceEntry
-	}{{"ALLOW", allow}, {"APPROVAL", appr}, {"DENY", deny}} {
+	}{{"ALLOW", allow}, {"APPROVAL", appr}, {"DENY", deny}, {"UNPROVEN", unproven}} {
+		if grp.title == "UNPROVEN" && len(grp.entries) == 0 {
+			continue
+		}
 		out = append(out, fmt.Sprintf("%s (%d)", grp.title, len(grp.entries)))
 		es := append([]SurfaceEntry(nil), grp.entries...)
 		sort.SliceStable(es, func(a, b int) bool {
