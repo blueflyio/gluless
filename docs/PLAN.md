@@ -106,6 +106,10 @@ Owner: refinery. Bead: hq-5sfao.
   `SIGNATURE` and `--signer` requires an identity. `unproven <selector>`
   Limits and `unproven <expr>` Goals are markers that refuse autonomous
   execution before I/O; surface and `verify` (`UNPROVEN`) report them.
+- Authority diff: `gluless diff --before a.json --after b.json` renders the
+  Contract Decision Record over the two authority surfaces (never over text):
+  `WIDENS` changes first, then narrowing, budgets, Goals, evidence.
+  `--fail-on-widening` is the CI gate. Go `Diff` renders the same bytes.
 
 ## Later
 

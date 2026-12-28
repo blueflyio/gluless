@@ -378,6 +378,14 @@ two documents that reference the same parts have the same contract identity.
 gluless publish --kind limit --name org.prod-safety --node limit.json --refs ./refs
 gluless resolve --document deploy.json --refs ./refs --out deploy.contract.json
 ```
+## Authority diff (Contract Decision Record)
+
+`gluless diff` compares two contracts by their authority surfaces, not their
+text. A Utility change `WIDENS` when authority grew: added and not denied, or
+`deny`/`unproven` to `approval_required` to `allow`. Widening changes render
+first; renames of Limits that leave every decision unchanged are not changes
+(the digest still moves and both refs are printed). Budgets, Goals and
+required evidence are diffed by value. `--fail-on-widening` exits 2.
 
 ## Static validation and conformance
 
