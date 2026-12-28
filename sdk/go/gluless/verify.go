@@ -263,6 +263,13 @@ func VerifySigned(c *Contract, record map[string]any, head string, signer string
 				srcOK = false
 			}
 		}
+		if t, has := src["tokens"]; has {
+			if n, isInt := toInt64(t); !isInt || n < 0 {
+				srcOK = false
+			} else if _, isBool := t.(bool); isBool {
+				srcOK = false
+			}
+		}
 		if !srcOK {
 			keys := make([]string, 0, len(src))
 			for k := range src {
@@ -352,6 +359,32 @@ func VerifySigned(c *Contract, record map[string]any, head string, signer string
 		used, have := budgetUsed(record, "wall_time_ms")
 		if c, ordered := pyCompare(used, pyNum{isInt: true, i: big.NewInt(n)}); !have || !ordered || c > 0 {
 			over = append(over, fmt.Sprintf("wall_time_ms %v > %d", used, n))
+		}
+	}
+	if n, ok := ceilings["tokens"]; ok {
+		// Every invocation but the last must have started under the ceiling.
+		running := new(big.Int)
+		for idx, ev := range evidence {
+			if _, isInv := invocationKinds[strOf(ev["kind"])]; !isInv {
+				continue
+			}
+			if running.Cmp(big.NewInt(n)) >= 0 {
+				over = append(over, fmt.Sprintf("tokens invocation #%d started at %s >= %d", idx, running, n))
+				break
+			}
+			if t, has := mapOf(ev["source"])["tokens"]; has {
+				if v, isInt := toInt64(t); isInt {
+					if _, isBool := t.(bool); !isBool {
+						running.Add(running, big.NewInt(v))
+					}
+				}
+			}
+		}
+	}
+	if n, ok := ceilings["deadline"]; ok {
+		used, have := budgetUsed(record, "deadline")
+		if c, ordered := pyCompare(used, pyNum{isInt: true, i: big.NewInt(n)}); !have || !ordered || c > 0 || !used.isInt {
+			over = append(over, fmt.Sprintf("deadline last invocation at %v > %d", used, n))
 		}
 	}
 	if len(over) > 0 {
@@ -481,8 +514,11 @@ func budgetUsed(record map[string]any, dim string) (pyNum, bool) {
 		return toPyNum(d["used"])
 	}
 	key := dim
-	if dim == "wall_time_ms" {
+	switch dim {
+	case "wall_time_ms":
 		key = "elapsed_ms"
+	case "deadline":
+		key = "last_at_ms"
 	}
 	return toPyNum(budget[key])
 }

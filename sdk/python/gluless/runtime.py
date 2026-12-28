@@ -32,7 +32,7 @@ from pydantic import BaseModel
 from gluless import goals, ir, validate
 from gluless import responses as response_validation
 from gluless.bindings import UtilityResolver
-from gluless.budgets import BudgetAccount, BudgetExceededError
+from gluless.budgets import BudgetAccount, BudgetExceededError, reported_tokens
 from gluless.evidence import EVIDENCE_FORMAT, Evidence, EvidenceBuilder, ledger_genesis
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, EFFECT_UNPROVEN, LimitDecision, LimitEvaluator
 from gluless.models import Approval, ApprovalDecision, Contract, Goal, Utility, UtilityType
@@ -162,6 +162,11 @@ class GluLessRuntime:
         if responses is not None and "error" not in res:
             check = response_validation.check(responses, int(res.get("status_code") or 0), res.get("body"))
         record = {"utility": utility.id, "method": method, "path": path, "status_code": res.get("status_code"), "type": kind}
+        tokens = reported_tokens(res.get("body"))
+        if tokens is not None:
+            record["tokens"] = tokens
+            if self.budget is not None:
+                self.budget.charge_tokens(tokens)
         if check is not None:
             record["response_valid"] = check.valid
             record["response_schema_checked"] = check.schema_checked
@@ -259,9 +264,14 @@ class GluLessRuntime:
         return ledger_genesis(self.contract_ref, self.run_id)
 
     def _invocation(self, kind: str, step: int, utility: Utility, inputs_map: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
-        """step, inputs and action digest of one invocation, recorded in its evidence source."""
+        """step, inputs and action digest of one invocation, recorded in its evidence source;
+        plus `tokens` when the response reported usage, so a verifier can re-sum a tokens budget."""
         inputs = inputs_map.get(utility.id, {})
-        return {"step": step, "inputs": inputs, "action": self._action_digest(kind, step, utility, inputs)}
+        out = {"step": step, "inputs": inputs, "action": self._action_digest(kind, step, utility, inputs)}
+        last = self.invocations[-1] if self.invocations else None
+        if last is not None and last.get("utility") == utility.id and "tokens" in last:
+            out["tokens"] = last["tokens"]
+        return out
 
     def _action_digest(self, kind: str, step: int, utility: Utility, inputs: Dict[str, Any]) -> str:
         """Digest of one exact proposed action: contract, run, step, utility and inputs."""

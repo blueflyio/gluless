@@ -14,7 +14,7 @@ INT64_MAX = 2**63 - 1
 
 #: Budget dimensions (Budget As Type). `calls` counts invocations, observations
 #: included; `wall_time_ms` is active run time; `spend` sums Utility.cost.
-BUDGET_DIMENSIONS = ("calls", "wall_time_ms", "spend")
+BUDGET_DIMENSIONS = ("calls", "wall_time_ms", "spend", "tokens", "deadline")
 
 #: `*`, a dotted reference, or a dotted reference ending in `.*`. Anything else
 #: (whitespace inside, quotes, globs mid-path) is not a selector.

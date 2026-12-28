@@ -223,7 +223,15 @@ func (r *Runtime) actionDigest(kind string, step int, u *Utility, inputs map[str
 // its evidence source so a verifier can re-derive what an approval binds to.
 func (r *Runtime) invocation(kind string, step int, u *Utility, opt *Options) map[string]any {
 	in := inputsFor(opt, u.ID)
-	return map[string]any{"step": step, "inputs": in, "action": r.actionDigest(kind, step, u, in)}
+	out := map[string]any{"step": step, "inputs": in, "action": r.actionDigest(kind, step, u, in)}
+	if n := len(r.invocations); n > 0 {
+		if last := r.invocations[n-1]; last["utility"] == u.ID {
+			if t, has := last["tokens"]; has {
+				out["tokens"] = t
+			}
+		}
+	}
+	return out
 }
 
 func inputsFor(opt *Options, id string) map[string]any {
@@ -426,6 +434,12 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 		}
 		res := b.execute(inputsFor(opt, u.ID))
 		record := map[string]any{"utility": u.ID, "method": b.method, "path": b.path, "status_code": res.status, "type": kind}
+		if tokens, reported := ReportedTokens(res.body); reported {
+			record["tokens"] = tokens
+			if r.budget != nil {
+				r.budget.chargeTokens(tokens)
+			}
+		}
 		var check *ResponseCheck
 		if res.err == "" {
 			c := CheckResponse(b.responses, res.status, res.body)

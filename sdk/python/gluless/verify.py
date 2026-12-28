@@ -60,7 +60,14 @@ from typing import Any, Dict, List, Optional
 
 from gluless import goals, ir, signing, validate
 from gluless import goals as goal_lang
-from gluless.evidence import EVIDENCE_FORMAT, INVOCATION_KEYS, evidence_digest, evidence_id, ledger_genesis
+from gluless.evidence import (
+    EVIDENCE_FORMAT,
+    INVOCATION_KEYS,
+    INVOCATION_REQUIRED_KEYS,
+    evidence_digest,
+    evidence_id,
+    ledger_genesis,
+)
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, EFFECT_UNPROVEN, LimitEvaluator
 from gluless.models import IR_VERSION, Contract, UtilityType
 
@@ -154,7 +161,7 @@ def _budget_used(record: Dict[str, Any], dim: str) -> Any:
     budget = _d(record.get("budget"))
     if isinstance(budget.get(dim), dict):
         return budget[dim].get("used")
-    return budget.get("elapsed_ms" if dim == "wall_time_ms" else dim)
+    return budget.get({"wall_time_ms": "elapsed_ms", "deadline": "last_at_ms"}.get(dim, dim))
 
 
 def verify(contract: Contract, record: Any, head: Optional[str] = None, signer: Optional[str] = None) -> Report:
@@ -209,8 +216,10 @@ def _verify(contract: Contract, record: Any, report: Report, head: Optional[str]
         elif ev["id"] != evidence_id(digest):
             bad.append(f"#{i} id {ev['id']} does not match its digest")
         source_extra = set(ev["source"]) - _SOURCE_KEYS
-        if source_extra or not isinstance(ev["source"].get("utility"), str):
-            bad.append(f"#{i} source keys {sorted(ev['source'])} are not utility + {sorted(INVOCATION_KEYS)}")
+        tokens = ev["source"].get("tokens")
+        if source_extra or not isinstance(ev["source"].get("utility"), str) or (
+            "tokens" in ev["source"] and (isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0)):
+            bad.append(f"#{i} source keys {sorted(ev['source'])} are not utility + {sorted(INVOCATION_REQUIRED_KEYS)} (+ tokens)")
         if prov.get("run") != run or prov.get("contract") != contract.id or prov.get("contract_ref") != ref:
             bad.append(f"#{i} provenance is not run={run} contract={ref}")
         by_digest[digest] = i
@@ -328,6 +337,21 @@ def _verify(contract: Contract, record: Any, report: Report, head: Optional[str]
         used = _budget_used(record, "wall_time_ms")
         if isinstance(used, bool) or not isinstance(used, (int, float)) or used > ceilings["wall_time_ms"]:
             over.append(f"wall_time_ms {used} > {ceilings['wall_time_ms']}")
+    if "tokens" in ceilings:
+        # Re-summed from the evidence; the ceiling is enforced before the next call, so
+        # the last invocation may carry the run past it by at most its own usage. What
+        # must hold: every invocation but the last started under the ceiling.
+        counted = [e["source"].get("tokens", 0) for e in evidence if e.get("kind") in _INVOCATION_KINDS]
+        running = 0
+        for idx, t in enumerate(counted):
+            if running >= ceilings["tokens"]:
+                over.append(f"tokens invocation #{idx} started at {running} >= {ceilings['tokens']}")
+                break
+            running += t if isinstance(t, int) and not isinstance(t, bool) else 0
+    if "deadline" in ceilings:
+        used = _budget_used(record, "deadline")
+        if isinstance(used, bool) or not isinstance(used, int) or used > ceilings["deadline"]:
+            over.append(f"deadline last invocation at {used} > {ceilings['deadline']}")
     add("BUDGET", not over, "; ".join(over) if over else f"ceilings={ceilings or 'none'}")
 
     # PLAN: planning decisions are declared nondeterminism; each is digest-bound.
