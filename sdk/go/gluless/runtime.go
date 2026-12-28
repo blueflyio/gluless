@@ -480,16 +480,18 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 
 	for step := startStep; step <= maxSteps; step++ {
 		*stepp = step
-		// Observe. An observation is an invocation: it is authorized like any other.
-		if len(reads) > 0 {
-			pending, err := authorize(reads[0], "observation", step)
+		// Observe. Every READ Utility, in declaration order, before the Goals are
+		// judged; each observation is authorized, budgeted and recorded like any
+		// other invocation and the merged state is the claim of the last one.
+		for _, reader := range reads {
+			pending, err := authorize(reader, "observation", step)
 			if err != nil {
 				return blocked(err)
 			}
 			if pending != nil {
 				return wait(pending)
 			}
-			res, f := invoke(reads[0], "observation")
+			res, f := invoke(reader, "observation")
 			if f != nil {
 				return nil, f
 			}
@@ -499,14 +501,14 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 				}
 			}
 			r.evidence = append(r.evidence, buildEvidence("state_observation", deepCopy(r.world).(map[string]any),
-				reads[0].ID, r.runID, r.contract.ID, r.ref, r.ledgerHead(), r.invocation("observation", step, reads[0], opt)))
+				reader.ID, r.runID, r.contract.ID, r.ref, r.ledgerHead(), r.invocation("observation", step, reader, opt)))
 			observedSinceMutation = true
 			valid, _ := r.invocations[len(r.invocations)-1]["response_valid"].(bool)
 			checked, _ := r.invocations[len(r.invocations)-1]["response_schema_checked"].(bool)
 			valid = valid && checked // fail closed: no declared body schema cannot be evaluated
 			lastObservation = map[string]any{
 				"status": res.status, "schema": map[string]any{"valid": valid},
-				"utility": reads[0].ID, "evidence": r.evidence[len(r.evidence)-1].Digest,
+				"utility": reader.ID, "evidence": r.evidence[len(r.evidence)-1].Digest,
 			}
 		}
 

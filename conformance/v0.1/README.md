@@ -80,8 +80,9 @@ Limits and budgets apply to every family identically. A runtime that has no
 binding for a family must refuse an invocation of it before any call: the run
 ends `failed` and nothing is sent for that utility.
 
-The planner is deliberately trivial in v0.1: observe with the first read
-utility in declaration order, propose the first mutation utility. Cases are
+The planner is deliberately trivial in v0.1: observe with every read utility
+in declaration order (one `state_observation` each, merged state as the claim of
+the last), propose the first mutation utility. Cases are
 written against that planner.
 
 ## VERIFY case
