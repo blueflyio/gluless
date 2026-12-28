@@ -97,6 +97,9 @@
       "GET /service",
       "POST /service/restart"
     ],
+    "plan_digests": [
+      "sha256:689ddbb43646b82f344fb7510ab2ecb7f7ffeb57eb9657867f693944ec3b2e3d"
+    ],
     "status": "blocked"
   },
   "name": "budget-calls-stops-before-call",

@@ -93,6 +93,9 @@
       "GET /service",
       "POST /service/restart"
     ],
+    "plan_digests": [
+      "sha256:066d46248c48b8ad84b793feb80ba75644f0240636b0b5a746e2fb46ccccd6d5"
+    ],
     "status": "failed"
   },
   "name": "response-undeclared-status-fails",

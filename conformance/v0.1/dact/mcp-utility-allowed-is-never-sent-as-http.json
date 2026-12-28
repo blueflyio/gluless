@@ -93,6 +93,9 @@
     "calls": [
       "GET /service"
     ],
+    "plan_digests": [
+      "sha256:ee4545fc5d9023514211cee28a14c500e596d63f067a22533272cdb7511122f1"
+    ],
     "status": "failed"
   },
   "name": "mcp-utility-allowed-is-never-sent-as-http",

@@ -92,6 +92,9 @@
       "POST /service/restart",
       "GET /service"
     ],
+    "plan_digests": [
+      "sha256:200a6705e9e7b40a5d963ddf10ed1880d926c0efa8fe5863e67bdb5e1e4d82e5"
+    ],
     "status": "failed"
   },
   "name": "evidence-schema-valid-without-declared-schema-fails",

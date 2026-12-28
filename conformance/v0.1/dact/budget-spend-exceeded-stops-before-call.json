@@ -98,6 +98,9 @@
     "calls": [
       "GET /service"
     ],
+    "plan_digests": [
+      "sha256:44f931479bd4b365d10f5ebe1b6d647bf6177b491825761d40023a8fdaf776f6"
+    ],
     "status": "blocked"
   },
   "name": "budget-spend-exceeded-stops-before-call",

@@ -93,6 +93,9 @@
     "calls": [
       "GET /service"
     ],
+    "plan_digests": [
+      "sha256:2920653fbb89834c64e3835fd51bad6cc0f4b17db2fa6559d2a1834ba644986a"
+    ],
     "status": "waiting_for_approval"
   },
   "name": "a2a-skill-approval-stops-before-call",

@@ -158,6 +158,9 @@ def test_dact(path):
         )
         assert result.status == case["expect"]["status"], result.failure
         assert server.calls == case["expect"]["calls"]
+        if "plan_digests" in case["expect"]:
+            # Declared nondeterminism is pinned: both runtimes make the same choice from the same menu.
+            assert [p["digest"] for p in result.plan] == case["expect"]["plan_digests"]
 
         if "approve" in case:
             after = case["expect_after_approval"]

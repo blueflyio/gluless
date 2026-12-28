@@ -104,6 +104,9 @@
       "POST /service/restart",
       "GET /service"
     ],
+    "plan_digests": [
+      "sha256:3b44fd064374d6fd93898eccdc3c4a6de8e85f716ddcbb833d84dab1e883468c"
+    ],
     "status": "satisfied"
   },
   "name": "budget-spend-within-satisfied",

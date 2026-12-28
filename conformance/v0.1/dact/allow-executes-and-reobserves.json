@@ -94,6 +94,9 @@
       "POST /service/restart",
       "GET /service"
     ],
+    "plan_digests": [
+      "sha256:bc4ee40cab078d011c738dda8f69692a35c21f2a73fd6e1773209eefec2a1e5c"
+    ],
     "status": "satisfied"
   },
   "name": "allow-executes-and-reobserves",
