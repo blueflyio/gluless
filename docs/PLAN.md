@@ -84,6 +84,14 @@ Owner: refinery. Bead: hq-5sfao.
   evidence item or approval (approvals are ledger entries). Plan records and
   wall time are outside the chain.
 
+- Authority surface: `gluless surface` renders, statically, every Utility with
+  the decision the runtime will make (allow, approval, deny), the limit that
+  decided it, effect class, cost, autonomous mutations and the worst effect
+  among them, budget ceilings, Goals and required evidence. Lines or `--json`;
+  deterministic for a given contract digest. Go `ComputeSurface` renders the
+  same bytes; the Go test pins parity against the Python renderer on every SACT
+  accept fixture. A conformance `surface/` family is the rest of #65.
+
 ## Later
 
 - GitLab Goal: waits for a GitLab OpenAPI or MCP Utility surface to import; no shell or `glab` glue.
