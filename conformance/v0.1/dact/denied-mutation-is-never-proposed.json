@@ -111,6 +111,9 @@
       "POST /service/start",
       "GET /service"
     ],
+    "plan_digests": [
+      "sha256:61ad2c8a888d7688e7181129d2c780a3646415e89fb922c41f59b8db60ee74cd"
+    ],
     "status": "satisfied"
   },
   "name": "denied-mutation-is-never-proposed",

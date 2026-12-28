@@ -114,6 +114,9 @@ Owner: refinery. Bead: hq-5sfao.
   emits canonical `.glu`; exact inside the grammar's subset (proven by
   digest on every pack contract), named losses outside it. Text is never
   read by the runtime, verifier or conformance suite.
+- Goal-directed planning is the default in both runtimes. The Go runtime now
+  builds the same menu, makes the same choice and writes the same plan
+  records; 17 DACT cases pin the plan digests. `first` remains selectable.
 
 ## Later
 

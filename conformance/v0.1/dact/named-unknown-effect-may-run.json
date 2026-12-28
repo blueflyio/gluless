@@ -86,6 +86,9 @@
       "POST /service/purge",
       "GET /service"
     ],
+    "plan_digests": [
+      "sha256:e1f2c84f910bfba14ef6877f372f4249df275dc8270aa021f33655afce804c0c"
+    ],
     "status": "satisfied"
   },
   "name": "named-unknown-effect-may-run",

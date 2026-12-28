@@ -45,7 +45,8 @@ that one.
   "world": { initial state held by the server },
   "routes": { "<METHOD> <path>": { "set": {"dotted.path": value}, "respond": "world" | <json>, "status": 200 } },
   "inputs": { "<utility id>": { ... } },
-  "expect": { "status": "satisfied|blocked|waiting_for_approval|failed", "calls": ["<METHOD> <path>", ...] } }
+  "expect": { "status": "satisfied|blocked|waiting_for_approval|failed", "calls": ["<METHOD> <path>", ...],
+              "plan_digests": ["sha256:<hex>", ...] (optional: the planning records, in order) } }
 ```
 
 A case may also carry an approval step:
@@ -80,10 +81,13 @@ Limits and budgets apply to every family identically. A runtime that has no
 binding for a family must refuse an invocation of it before any call: the run
 ends `failed` and nothing is sent for that utility.
 
-The planner is deliberately trivial in v0.1: observe with every read utility
-in declaration order (one `state_observation` each, merged state as the claim of
-the last), propose the first mutation utility. Cases are
-written against that planner.
+Observation: every read utility in declaration order (one `state_observation`
+each, merged state as the claim of the last). The default planner is
+goal-directed: from the permitted menu, the untried mutation with the highest
+goal relevance that needs no approval, in declaration order. Every planning
+decision is a digest-bound plan record; a case may pin `expect.plan_digests`
+and both runtimes must produce exactly those. Cases are written against that
+planner.
 
 ## VERIFY case
 

@@ -193,6 +193,19 @@ func TestDACT(t *testing.T) {
 			if result.Status != expect["status"] {
 				t.Fatalf("status %s, want %s (failure %v)", result.Status, expect["status"], deref(result.Failure))
 			}
+			if pd, has := expect["plan_digests"]; has {
+				want := []string{}
+				for _, d := range pd.([]any) {
+					want = append(want, d.(string))
+				}
+				got := []string{}
+				for _, p := range result.Plan {
+					got = append(got, strOf(p["digest"]))
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("plan digests %v, want %v (plan %v)", got, want, result.Plan)
+				}
+			}
 			if got, want := srv.log(), wantCalls(expect["calls"]); !reflect.DeepEqual(got, want) {
 				t.Fatalf("calls %v, want %v", got, want)
 			}

@@ -36,7 +36,7 @@ from gluless.budgets import BudgetAccount, BudgetExceededError, reported_tokens
 from gluless.evidence import EVIDENCE_FORMAT, Evidence, EvidenceBuilder, ledger_genesis
 from gluless.limits import EFFECT_ALLOW, EFFECT_APPROVAL, EFFECT_UNPROVEN, LimitDecision, LimitEvaluator
 from gluless.models import Approval, ApprovalDecision, Contract, Goal, Utility, UtilityType
-from gluless.planner import FirstPlanner, Planner, PlannerError, PlanView, build_menu
+from gluless.planner import GoalDirectedPlanner, Planner, PlannerError, PlanView, build_menu
 from gluless.results import Result, ResultBuilder
 from gluless.runstore import RunStore
 from gluless.signing import Signer
@@ -101,7 +101,7 @@ class GluLessRuntime:
         self.contract_ref = ir.contract_id_ref(contract)
         self.clock = clock
         self.budget: Optional[BudgetAccount] = None
-        self.planner: Planner = planner or FirstPlanner()
+        self.planner: Planner = planner or GoalDirectedPlanner()
         #: Every planning decision: what was offered, what was chosen, and its digest.
         self.plan: List[Dict[str, Any]] = []
 

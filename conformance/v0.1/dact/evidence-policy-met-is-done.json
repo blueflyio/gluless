@@ -114,6 +114,9 @@
       "POST /service/restart",
       "GET /service"
     ],
+    "plan_digests": [
+      "sha256:8985b99838ca1d0076202043cfca3962e14de6128079098d7d0c8f0a2d069aec"
+    ],
     "status": "satisfied"
   },
   "name": "evidence-policy-met-is-done",

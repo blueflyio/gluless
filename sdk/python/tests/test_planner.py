@@ -123,7 +123,7 @@ def test_goal_directed_takes_the_relevant_mutation_first():
     c = _contract([flush, restart], ["allow Svc.*"])
     ex = {"Svc.cache.flush": _noop, "Svc.service.restart": _sets_up}
     # The first planner sends the irrelevant one until max_steps runs out.
-    first = _run(c, ex)
+    first = _run(c, ex, planner=FirstPlanner())
     assert first.status == "failed" and set(_mutations_sent(first)) == {"Svc.cache.flush"}
     res = _run(c, ex, planner=GoalDirectedPlanner())
     assert res.status == "satisfied"
@@ -139,7 +139,7 @@ def test_goal_directed_moves_on_from_a_mutation_that_did_not_help():
     assert res.status == "satisfied"
     assert _mutations_sent(res) == ["Svc.service.kick", "Svc.service.restart"]
     # The first planner would retry the useless one until max_steps.
-    res = _run(c, {"Svc.service.kick": _noop, "Svc.service.restart": _sets_up})
+    res = _run(c, {"Svc.service.kick": _noop, "Svc.service.restart": _sets_up}, planner=FirstPlanner())
     assert res.status == "failed" and set(_mutations_sent(res)) == {"Svc.service.kick"}
 
 
@@ -151,7 +151,7 @@ def test_goal_directed_prefers_no_approval_when_otherwise_equal():
     assert res.status == "satisfied"
     assert _mutations_sent(res) == ["Svc.service.start"]
     # The first planner asks a human for the gated one.
-    res = _run(c, {"Svc.service.restart": _sets_up, "Svc.service.start": _sets_up}, run_store=MemoryRunStore())
+    res = _run(c, {"Svc.service.restart": _sets_up, "Svc.service.start": _sets_up}, run_store=MemoryRunStore(), planner=FirstPlanner())
     assert res.status == "waiting_for_approval"
 
 
@@ -230,5 +230,5 @@ def test_plan_survives_approval_resume():
     assert done.plan[0] == stopped.plan[0] and len(done.plan) == 2
 
 
-def test_default_planner_is_first():
-    assert GluLessRuntime(_contract([], [])).planner.name == FirstPlanner.name
+def test_default_planner_is_goal_directed():
+    assert GluLessRuntime(_contract([], [])).planner.name == GoalDirectedPlanner.name

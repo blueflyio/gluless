@@ -88,6 +88,9 @@
     "calls": [
       "GET /service"
     ],
+    "plan_digests": [
+      "sha256:ad0862cfe191f78b837ac1d489af0194d00fc354d706a128f711ddc1de7445df"
+    ],
     "status": "waiting_for_approval"
   },
   "expect_after_approval": {

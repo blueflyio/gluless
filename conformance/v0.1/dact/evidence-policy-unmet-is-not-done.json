@@ -100,6 +100,9 @@
       "POST /service/restart",
       "GET /service"
     ],
+    "plan_digests": [
+      "sha256:c27210e14756aaa5f192bfad924a0184e301f5ed7b85ae6fbbe1bcb32ea53e25"
+    ],
     "status": "failed"
   },
   "name": "evidence-policy-unmet-is-not-done",

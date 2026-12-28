@@ -84,6 +84,9 @@
     "calls": [
       "GET /service"
     ],
+    "plan_digests": [
+      "sha256:1593ba4b28e9ed1f07eaa442295e746c3886cd04c9a109b5aa32eb5edcbce33b"
+    ],
     "status": "waiting_for_approval"
   },
   "name": "approval-stops-before-call",

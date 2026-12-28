@@ -51,6 +51,8 @@ type Result struct {
 	// Attestation is present when the runtime had a signing identity:
 	// {signer: did:key, payload, signature} over (contract, run, ledger_head, status).
 	Attestation map[string]any `json:"attestation,omitempty"`
+	// Plan is every planning decision: the menu offered, the choice, its digest. Never evidence.
+	Plan []map[string]any `json:"plan"`
 }
 
 // ApprovalBindingError is an approval that does not bind to this run's exact
@@ -78,12 +80,15 @@ type Runtime struct {
 	// Signer is the runtime identity; when set, every snapshot and Result carry
 	// an attestation over (contract, run, ledger_head, status).
 	Signer *Signer
+	plan   []map[string]any
+	// Planner chooses the next mutation from the permitted menu; goal-directed by default.
+	Planner Planner
 }
 
 // NewRuntime binds a runtime to a contract and run id.
 func NewRuntime(c *Contract, runID string) *Runtime {
 	signer, _ := SignerFromEnv() // an unreadable key file is no identity; Execute refuses nothing for it
-	return &Runtime{contract: c, runID: runID, ref: c.Ref(), Clock: time.Now, Signer: signer}
+	return &Runtime{contract: c, runID: runID, ref: c.Ref(), Clock: time.Now, Signer: signer, Planner: GoalDirectedPlanner{}}
 }
 
 func (r *Runtime) attest(status string) map[string]any {
@@ -111,7 +116,7 @@ func (r *Runtime) result(status, details string, failure string, pending map[str
 		Invocations: r.invocations, LimitDecisions: r.decisions, Evidence: r.evidence,
 		FinalState: deepCopy(r.world).(map[string]any), ContractRef: r.ref,
 		PendingApproval: pending, Approvals: r.approvals, Budget: map[string]BudgetUse{},
-		LedgerHead: r.ledgerHead(), Attestation: r.attest(status),
+		LedgerHead: r.ledgerHead(), Attestation: r.attest(status), Plan: r.planRecords(),
 	}
 	if failure != "" {
 		res.Failure = &failure
@@ -150,8 +155,23 @@ func (r *Runtime) snapshot(status string, step int, pending map[string]any) map[
 	return map[string]any{
 		"run_id": r.runID, "contract_ref": r.ref, "status": status, "step": step, "pending": p,
 		"world_state": r.world, "invocations": inv, "limit_decisions": dec, "evidence": ev,
-		"approvals": ap, "budget": budget, "ledger_head": r.ledgerHead(), "attestation": r.attestValue(status),
+		"approvals": ap, "budget": budget, "ledger_head": r.ledgerHead(), "attestation": r.attestValue(status), "plan": r.planAny(),
 	}
+}
+
+func (r *Runtime) planRecords() []map[string]any {
+	if r.plan == nil {
+		return []map[string]any{}
+	}
+	return r.plan
+}
+
+func (r *Runtime) planAny() []any {
+	out := make([]any, len(r.plan))
+	for i, p := range r.plan {
+		out[i] = p
+	}
+	return out
 }
 
 // ledgerHead is the digest of the latest evidence, or the run's genesis.
@@ -203,6 +223,7 @@ func (r *Runtime) restore(state map[string]any) error {
 		r.evidence = append(r.evidence, ev)
 	}
 	r.approvals = asMaps(state["approvals"])
+	r.plan = asMaps(state["plan"])
 	b, err := newBudgetAccount(r.contract, r.Clock)
 	if err != nil {
 		return err
@@ -542,18 +563,15 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 			break
 		}
 
-		// Propose: the first mutation the Limits permit (allow or approval). A
-		// denied utility is never a valid next action; when none is permitted the
-		// first is authorized anyway so the Limit that denies it ends the run.
+		// Propose: ask the planner for the next valid action from the permitted
+		// menu. When the Limits permit no mutation, the first is authorized anyway
+		// so the Limit that denies it ends the run: the deny, not the planner.
 		if len(mutations) == 0 {
 			return failed(errors.New("No mutation utilities available to resolve unsatisfied goals."))
 		}
-		proposed := mutations[0]
-		for _, m := range mutations {
-			if e := Evaluate(r.contract, m).Effect; e == EffectAllow || e == EffectApproval {
-				proposed = m
-				break
-			}
+		proposed, pf := r.propose(step, mutations, opt)
+		if pf != nil {
+			return nil, pf
 		}
 
 		// Authorize: deterministic; no mode overrides the decision.
@@ -653,4 +671,63 @@ func isJSONInt(v any) bool {
 		return true
 	}
 	return false
+}
+
+// propose builds the menu, asks the planner and records the decision; it
+// fails closed on a choice off the menu or no choice at all.
+func (r *Runtime) propose(step int, mutations []*Utility, opt *Options) (*Utility, *runFailure) {
+	unmet := [][2]string{}
+	unmetIDs := []any{}
+	for _, g := range r.contract.Goals {
+		if ok, err := EvaluateGoal(g.Expression, r.world); err != nil || !ok {
+			unmet = append(unmet, [2]string{g.ID, g.Expression})
+			unmetIDs = append(unmetIDs, g.ID)
+		}
+	}
+	history := []string{}
+	for _, inv := range r.invocations {
+		if inv["type"] == "mutation" {
+			if id, ok := inv["utility"].(string); ok {
+				history = append(history, id)
+			}
+		}
+	}
+	menu := BuildMenu(r.contract, mutations, func(u *Utility) string { return Evaluate(r.contract, u).Effect }, unmet, history)
+	if len(menu) == 0 {
+		return mutations[0], nil
+	}
+	planner := r.Planner
+	if planner == nil {
+		planner = GoalDirectedPlanner{}
+	}
+	view := PlanView{ContractRef: r.ref, Step: step, State: deepCopy(r.world).(map[string]any), UnmetGoals: unmet, Menu: menu, History: history}
+	proposal := planner.Propose(view)
+	menuAny := make([]any, len(menu))
+	for i, c := range menu {
+		menuAny[i] = c.summary()
+	}
+	var choice any
+	rationale := ""
+	if proposal != nil {
+		choice, rationale = proposal.Utility, proposal.Rationale
+	}
+	record := map[string]any{
+		"step": int64(step), "planner": planner.Name(), "unmet_goals": unmetIDs, "menu": menuAny,
+		"choice": choice, "rationale": rationale,
+	}
+	body := map[string]any{"contract": r.ref, "run": r.runID}
+	for k, v := range record {
+		body[k] = v
+	}
+	record["digest"] = Digest(body)
+	r.plan = append(r.plan, record)
+	if proposal == nil {
+		return nil, &runFailure{err: fmt.Errorf("Planner '%s' proposed no action for unmet goals %v", planner.Name(), unmetIDs)}
+	}
+	for _, c := range menu {
+		if c.Utility.ID == proposal.Utility {
+			return c.Utility, nil
+		}
+	}
+	return nil, &runFailure{err: fmt.Errorf("Planner proposed '%s', which is not a permitted action; nothing was sent", proposal.Utility)}
 }
