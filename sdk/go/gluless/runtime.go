@@ -48,6 +48,9 @@ type Result struct {
 	// hash chain. Publish it and VerifyHead detects any rewrite of evidence or
 	// approvals (plan records and wall time are outside the chain).
 	LedgerHead string `json:"ledger_head"`
+	// Attestation is present when the runtime had a signing identity:
+	// {signer: did:key, payload, signature} over (contract, run, ledger_head, status).
+	Attestation map[string]any `json:"attestation,omitempty"`
 }
 
 // ApprovalBindingError is an approval that does not bind to this run's exact
@@ -72,11 +75,30 @@ type Runtime struct {
 	evidence    []Evidence
 	approvals   []map[string]any
 	budget      *budgetAccount
+	// Signer is the runtime identity; when set, every snapshot and Result carry
+	// an attestation over (contract, run, ledger_head, status).
+	Signer *Signer
 }
 
 // NewRuntime binds a runtime to a contract and run id.
 func NewRuntime(c *Contract, runID string) *Runtime {
-	return &Runtime{contract: c, runID: runID, ref: c.Ref(), Clock: time.Now}
+	signer, _ := SignerFromEnv() // an unreadable key file is no identity; Execute refuses nothing for it
+	return &Runtime{contract: c, runID: runID, ref: c.Ref(), Clock: time.Now, Signer: signer}
+}
+
+func (r *Runtime) attest(status string) map[string]any {
+	if r.Signer == nil {
+		return nil
+	}
+	return r.Signer.Attest(r.ref, r.runID, r.ledgerHead(), status)
+}
+
+// attestValue is the snapshot field: JSON null when unsigned, as the reference runtime writes it.
+func (r *Runtime) attestValue(status string) any {
+	if a := r.attest(status); a != nil {
+		return a
+	}
+	return nil
 }
 
 // ContractRef is '<id>@sha256:<hex>' of the contract this runtime executes.
@@ -89,7 +111,7 @@ func (r *Runtime) result(status, details string, failure string, pending map[str
 		Invocations: r.invocations, LimitDecisions: r.decisions, Evidence: r.evidence,
 		FinalState: deepCopy(r.world).(map[string]any), ContractRef: r.ref,
 		PendingApproval: pending, Approvals: r.approvals, Budget: map[string]BudgetUse{},
-		LedgerHead: r.ledgerHead(),
+		LedgerHead: r.ledgerHead(), Attestation: r.attest(status),
 	}
 	if failure != "" {
 		res.Failure = &failure
@@ -128,7 +150,7 @@ func (r *Runtime) snapshot(status string, step int, pending map[string]any) map[
 	return map[string]any{
 		"run_id": r.runID, "contract_ref": r.ref, "status": status, "step": step, "pending": p,
 		"world_state": r.world, "invocations": inv, "limit_decisions": dec, "evidence": ev,
-		"approvals": ap, "budget": budget, "ledger_head": r.ledgerHead(),
+		"approvals": ap, "budget": budget, "ledger_head": r.ledgerHead(), "attestation": r.attestValue(status),
 	}
 }
 
@@ -325,6 +347,15 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 	if err := Check(r.contract); err != nil {
 		return failed(err)
 	}
+	var unprovenGoals []string
+	for _, g := range r.contract.Goals {
+		if IsUnprovenGoal(g.Expression) {
+			unprovenGoals = append(unprovenGoals, g.ID)
+		}
+	}
+	if len(unprovenGoals) > 0 {
+		return blocked(&limitViolationError{"UNPROVEN: goal(s) " + strings.Join(unprovenGoals, ", ") + " are marked unproven; autonomous execution refused"})
+	}
 	if r.budget == nil {
 		b, err := newBudgetAccount(r.contract, r.Clock)
 		if err != nil {
@@ -348,6 +379,10 @@ func (r *Runtime) loop(startStep int, stepp *int, approvedAction string, opt *Op
 	// authorize returns a pending approval record when the run must stop.
 	authorize := func(u *Utility, kind string, step int) (map[string]any, error) {
 		d := Evaluate(r.contract, u)
+		if d.Effect == EffectUnproven {
+			r.decisions = append(r.decisions, d)
+			return nil, &limitViolationError{"UNPROVEN: " + d.Reason + "; autonomous execution refused"}
+		}
 		if d.Effect == EffectApproval {
 			action := r.actionDigest(kind, step, u, inputsFor(opt, u.ID))
 			if approvedAction != "" && approvedAction == action {

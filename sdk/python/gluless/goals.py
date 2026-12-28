@@ -152,11 +152,27 @@ class _Build(Transformer):
 _PARSER = Lark(GRAMMAR, parser="earley", lexer="dynamic")
 
 
+UNPROVEN_PREFIX = "unproven "
+
+
+def is_unproven(expression: str) -> bool:
+    """A goal written `unproven <expr>` is a marker: it parses and evaluates like
+    <expr> but a contract carrying it may not run autonomously."""
+    return isinstance(expression, str) and expression.lstrip().lower().startswith(UNPROVEN_PREFIX)
+
+
+def strip_unproven(expression: str) -> str:
+    return expression.lstrip()[len(UNPROVEN_PREFIX):] if is_unproven(expression) else expression
+
+
 @lru_cache(maxsize=1024)
 def parse(expression: str) -> Tuple[Pred, ...]:
     """Parse an expression into a conjunction of predicates."""
     if not expression or not expression.strip():
         raise GoalSyntaxError("empty expression")
+    expression = strip_unproven(expression)
+    if not expression.strip():
+        raise GoalSyntaxError("empty expression after unproven marker")
     try:
         preds = _Build().transform(_PARSER.parse(expression))
     except LarkError as e:

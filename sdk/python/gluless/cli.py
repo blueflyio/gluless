@@ -213,7 +213,11 @@ def prove(
 
 
 def verify_record(
-    contract_path: Path, record_path: Path, openapi_path: Optional[Path] = None, head: Optional[str] = None
+    contract_path: Path,
+    record_path: Path,
+    openapi_path: Optional[Path] = None,
+    head: Optional[str] = None,
+    signer: Optional[str] = None,
 ) -> int:
     """Re-derive a run's verdict offline from its record and the contract."""
     text = contract_path.read_text(encoding="utf-8")
@@ -233,7 +237,7 @@ def verify_record(
     except ValueError:
         print("RECORD=FAIL not JSON")
         return 1
-    report = offline.verify(contract, record if isinstance(record, dict) else {}, head=head)
+    report = offline.verify(contract, record if isinstance(record, dict) else {}, head=head, signer=signer)
     for line in report.lines():
         print(line)
     return 0 if report.verified else 1
@@ -279,6 +283,7 @@ def _build_parser() -> argparse.ArgumentParser:
     verify_p.add_argument("--contract", required=True, help="Contract IR JSON (as `prove --record` writes it), or a .glu with --openapi")
     verify_p.add_argument("--record", required=True, help="Run record JSON (RunStore snapshot or Result)")
     verify_p.add_argument("--openapi", default="", help="Local OpenAPI file, only to bind a .glu contract")
+    verify_p.add_argument("--signer", default="", help="Require the record to carry an attestation signed by this did:key")
     verify_p.add_argument("--head", default="", help="Ledger head published when the run ended (`prove` prints LEDGER_HEAD). Without it, "
                           "verify cannot detect a record re-sealed end to end; the LEDGER line says unpinned")
     surface_p = sub.add_parser("surface", help="Show statically what a contract could do: every Utility, its authority decision, effects and budgets")
@@ -295,6 +300,9 @@ def _build_parser() -> argparse.ArgumentParser:
     publish_p.add_argument("--name", required=True, help="Human name carried in the ref; the digest binds the content")
     publish_p.add_argument("--node", required=True, help="JSON file holding the node")
     publish_p.add_argument("--refs", required=True, help="Store directory to write <hex>.json into")
+
+    keygen_p = sub.add_parser("keygen", help="Create an Ed25519 runtime identity: writes the 32-byte seed, prints its did:key")
+    keygen_p.add_argument("--out", required=True, help="Seed file to create (mode 0600); point GLULESS_SIGNING_KEY_FILE at it. Never commit it")
     return parser
 
 
@@ -405,7 +413,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print("verify is offline: --openapi must be a local file", file=sys.stderr)
                 return EX_CONFIG
             openapi = Path(args.openapi).expanduser().resolve()
-        return verify_record(contract_path, record_path, openapi, head=args.head.strip() or None)
+        return verify_record(contract_path, record_path, openapi, head=args.head.strip() or None, signer=args.signer.strip() or None)
     if args.command == "surface":
         contract_path = Path(args.contract).expanduser().resolve()
         if not contract_path.is_file():
@@ -432,6 +440,25 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"node not found: {node_path}", file=sys.stderr)
             return EX_CONFIG
         return publish_node(args.kind, args.name, node_path, Path(args.refs).expanduser().resolve())
+    if args.command == "keygen":
+        from gluless import signing
+
+        out = Path(args.out).expanduser().resolve()
+        if out.exists():
+            print(f"refusing to overwrite existing key file: {out}", file=sys.stderr)
+            return EX_CONFIG
+        try:
+            signer, seed = signing.Signer.generate()
+        except signing.SigningError as e:
+            print(str(e), file=sys.stderr)
+            return EX_CONFIG
+        out.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(out), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(seed)
+        print(f"SIGNER={signer.did}")
+        print(f"KEY_FILE={out}")
+        return 0
     return 2
 
 

@@ -32,6 +32,9 @@ class Result:
     #: (bead metadata, a log) and `gluless verify --head` detects any rewrite of
     #: evidence or approvals (plan records and wall time are outside the chain).
     ledger_head: Optional[str] = None
+    #: Present when the runtime had a signing identity: {signer: did:key, payload, signature}
+    #: over (contract, run, ledger_head, status). `gluless verify --signer` requires it.
+    attestation: Optional[Dict[str, Any]] = None
 
     def __getitem__(self, item: str) -> Any:
         if item == "status" and self.status == "satisfied":
@@ -64,6 +67,7 @@ class ResultBuilder:
         budget: Optional[Dict[str, Dict[str, int]]] = None,
         plan: Optional[List[Dict[str, Any]]] = None,
         ledger_head: Optional[str] = None,
+        attestation: Optional[Dict[str, Any]] = None,
     ) -> Result:
         # Convert LimitDecision objects to dictionaries
         limit_dicts = []
@@ -92,4 +96,5 @@ class ResultBuilder:
             budget=dict(budget or {}),
             plan=list(plan or []),
             ledger_head=ledger_head,
+            attestation=attestation,
         )

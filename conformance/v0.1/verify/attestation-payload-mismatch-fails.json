@@ -1,0 +1,308 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny *",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "allow Svc.service.read",
+        "id": "l1"
+      },
+      {
+        "action_pattern": "allow Svc.service.restart",
+        "id": "l2"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "",
+        "id": "Svc.service.restart",
+        "name": "service.restart",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "POST",
+          "path": "/service/restart",
+          "responses": {
+            "200": {
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "mutation"
+      }
+    ]
+  },
+  "description": "An attestation whose payload does not name this record's status fails SIGNATURE.",
+  "expect": {
+    "failed": [
+      "SIGNATURE"
+    ],
+    "verified": false
+  },
+  "head": "sha256:590e17e22aec674b67d3a1a24c1ef0d2d7edb216bfafe7c0b68e651e6a813246",
+  "name": "attestation-payload-mismatch-fails",
+  "record": {
+    "approvals": [],
+    "attestation": {
+      "payload": {
+        "contract": "c@sha256:82c02de5045d298d1a5082549ed20dfb23d27733fcc59334fe79fa6acb084427",
+        "ledger_head": "sha256:590e17e22aec674b67d3a1a24c1ef0d2d7edb216bfafe7c0b68e651e6a813246",
+        "run": "conformance-signed",
+        "status": "blocked"
+      },
+      "signature": "vWDves10um_mX3Bb4Rbp51vSopfs8EyvC_Gw9oMphTkDqE4zfI5hCngaJyMt9ZE8TX-s53Y8yfO6qCO3e4uTBQ",
+      "signer": "did:key:z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw"
+    },
+    "budget": {
+      "calls": 3,
+      "elapsed_ms": 10,
+      "spend": 0
+    },
+    "contract_ref": "c@sha256:82c02de5045d298d1a5082549ed20dfb23d27733fcc59334fe79fa6acb084427",
+    "evidence": [
+      {
+        "claim": {
+          "service": {
+            "status": "down"
+          }
+        },
+        "digest": "sha256:b2b81ff8e7b535b6411031ee29d595d6d338a999637f2770b0349dd98d1e1350",
+        "id": "evidence:b2b81ff8e7b535b6",
+        "kind": "state_observation",
+        "observed_at": "2026-12-28T14:26:23Z",
+        "provenance": {
+          "contract": "c",
+          "contract_ref": "c@sha256:82c02de5045d298d1a5082549ed20dfb23d27733fcc59334fe79fa6acb084427",
+          "evidence_format": "3",
+          "prev": "sha256:489bda9b4fbbb229faf7841dc5710a2b865134486b96d99e0f8715a1349b1d44",
+          "run": "conformance-signed"
+        },
+        "source": {
+          "action": "sha256:bf38f6f76771b6b3ee1088cc08a2bf135534fa8be38020e69175b69d44844325",
+          "inputs": {},
+          "step": 0,
+          "utility": "Svc.service.read"
+        }
+      },
+      {
+        "claim": {
+          "response": {
+            "ok": true
+          },
+          "status_code": 200,
+          "utility": "Svc.service.restart"
+        },
+        "digest": "sha256:695f2c2b3a4daa39005e66c3e903cd3bf8b321fb1f710df2a7824f0f46b69e8f",
+        "id": "evidence:695f2c2b3a4daa39",
+        "kind": "mutation_action",
+        "observed_at": "2026-12-28T14:26:23Z",
+        "provenance": {
+          "contract": "c",
+          "contract_ref": "c@sha256:82c02de5045d298d1a5082549ed20dfb23d27733fcc59334fe79fa6acb084427",
+          "evidence_format": "3",
+          "prev": "sha256:b2b81ff8e7b535b6411031ee29d595d6d338a999637f2770b0349dd98d1e1350",
+          "run": "conformance-signed"
+        },
+        "source": {
+          "action": "sha256:256d1f9a40a68cb5602398cdb5e3de1f8de50c07b43dec7f32eb9b02ec9a0e00",
+          "inputs": {},
+          "step": 0,
+          "utility": "Svc.service.restart"
+        }
+      },
+      {
+        "claim": {
+          "service": {
+            "status": "up"
+          }
+        },
+        "digest": "sha256:abcc42597e84d7dcdd05d1b0925dadcc0e4d6c2b2948aed6ef703128a0640019",
+        "id": "evidence:abcc42597e84d7dc",
+        "kind": "state_observation",
+        "observed_at": "2026-12-28T14:26:23Z",
+        "provenance": {
+          "contract": "c",
+          "contract_ref": "c@sha256:82c02de5045d298d1a5082549ed20dfb23d27733fcc59334fe79fa6acb084427",
+          "evidence_format": "3",
+          "prev": "sha256:695f2c2b3a4daa39005e66c3e903cd3bf8b321fb1f710df2a7824f0f46b69e8f",
+          "run": "conformance-signed"
+        },
+        "source": {
+          "action": "sha256:f79570aae5101e741d705d3e2f621e1b68de94ac74a8f9fa57af039056ec9f55",
+          "inputs": {},
+          "step": 1,
+          "utility": "Svc.service.read"
+        }
+      },
+      {
+        "claim": {
+          "observation": "sha256:abcc42597e84d7dcdd05d1b0925dadcc0e4d6c2b2948aed6ef703128a0640019",
+          "requirements": [],
+          "response": {
+            "evidence": "sha256:abcc42597e84d7dcdd05d1b0925dadcc0e4d6c2b2948aed6ef703128a0640019",
+            "schema": {
+              "valid": true
+            },
+            "status": 200,
+            "utility": "Svc.service.read"
+          }
+        },
+        "digest": "sha256:590e17e22aec674b67d3a1a24c1ef0d2d7edb216bfafe7c0b68e651e6a813246",
+        "id": "evidence:590e17e22aec674b",
+        "kind": "evidence_check",
+        "observed_at": "2026-12-28T14:26:23Z",
+        "provenance": {
+          "contract": "c",
+          "contract_ref": "c@sha256:82c02de5045d298d1a5082549ed20dfb23d27733fcc59334fe79fa6acb084427",
+          "evidence_format": "3",
+          "prev": "sha256:abcc42597e84d7dcdd05d1b0925dadcc0e4d6c2b2948aed6ef703128a0640019",
+          "run": "conformance-signed"
+        },
+        "source": {
+          "utility": "Svc.service.read"
+        }
+      }
+    ],
+    "invocations": [
+      {
+        "method": "GET",
+        "path": "/service",
+        "response_matched": "200",
+        "response_schema_checked": true,
+        "response_valid": true,
+        "status_code": 200,
+        "type": "observation",
+        "utility": "Svc.service.read"
+      },
+      {
+        "method": "POST",
+        "path": "/service/restart",
+        "response_matched": "200",
+        "response_schema_checked": true,
+        "response_valid": true,
+        "status_code": 200,
+        "type": "mutation",
+        "utility": "Svc.service.restart"
+      },
+      {
+        "method": "GET",
+        "path": "/service",
+        "response_matched": "200",
+        "response_schema_checked": true,
+        "response_valid": true,
+        "status_code": 200,
+        "type": "observation",
+        "utility": "Svc.service.read"
+      }
+    ],
+    "ledger_head": "sha256:590e17e22aec674b67d3a1a24c1ef0d2d7edb216bfafe7c0b68e651e6a813246",
+    "limit_decisions": [
+      {
+        "constraints": [],
+        "effect": "allow",
+        "limit_id": "l1",
+        "reason": "Allowed by limit 'l1' (allow Svc.service.read)",
+        "utility": "Svc.service.read"
+      },
+      {
+        "constraints": [],
+        "effect": "allow",
+        "limit_id": "l2",
+        "reason": "Allowed by limit 'l2' (allow Svc.service.restart)",
+        "utility": "Svc.service.restart"
+      },
+      {
+        "constraints": [],
+        "effect": "allow",
+        "limit_id": "l1",
+        "reason": "Allowed by limit 'l1' (allow Svc.service.read)",
+        "utility": "Svc.service.read"
+      }
+    ],
+    "pending": null,
+    "plan": [
+      {
+        "choice": "Svc.service.restart",
+        "digest": "sha256:53fada04fc0817519796403d7f5a5af1cfd165a89c30eb698bf8099e646590e5",
+        "menu": [
+          {
+            "authority": "allow",
+            "relevance": 0,
+            "side_effects": "update",
+            "tried": 0,
+            "utility": "Svc.service.restart"
+          }
+        ],
+        "planner": "first",
+        "rationale": "first permitted mutation in declaration order",
+        "step": 0,
+        "unmet_goals": [
+          "service-up"
+        ]
+      }
+    ],
+    "run_id": "conformance-signed",
+    "status": "satisfied",
+    "step": 1,
+    "world_state": {
+      "service": {
+        "status": "up"
+      }
+    }
+  }
+}
