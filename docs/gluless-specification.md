@@ -316,6 +316,33 @@ digest: `sha256` over the canonical JSON form (sorted keys, no insignificant
 whitespace) of the IR document (`gluless.ir.digest`). `<id>@<digest>` names
 one exact contract.
 
+## Composition by Reference (IR 0.2 composition documents)
+
+A contract is assembled from shared parts, never by copying them. A
+composition document (`composition_version: "0.2.0"`, schema
+`api/composition.schema.json`) lists Goals, Limits, Utilities and
+EvidenceRequirements either inline or as refs:
+
+```text
+<kind>://<name>@sha256:<hex>      kind = goal | limit | utility | evidence_requirement
+```
+
+The name is for people; the hex binds the content: it is `gluless.ir.digest`
+of the node, the same canonical form every other GluLess digest uses. A ref
+resolves from the document's own `definitions` map first, then from a
+content-addressed store directory (`<hex>.json`). Resolution fails closed on a
+missing ref, a kind mismatch, invalid content, or a digest that does not match.
+
+Resolution produces an ordinary IR 0.1.0 Contract. The runtime, the verifier,
+the conformance suite and the second runtime see only resolved contracts, so
+IR 0.1 stays frozen and the contract digest is computed over resolved content:
+two documents that reference the same parts have the same contract identity.
+
+```text
+gluless publish --kind limit --name org.prod-safety --node limit.json --refs ./refs
+gluless resolve --document deploy.json --refs ./refs --out deploy.contract.json
+```
+
 ## Static validation and conformance
 
 `gluless.validate` is the static authority check (SACT). It runs in the

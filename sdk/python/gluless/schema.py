@@ -20,6 +20,7 @@ from typing import Any, Dict, Type
 
 from pydantic import BaseModel
 
+from gluless.compose import COMPOSITION_SCHEMA_ID, Composition
 from gluless.models import APPROVAL_SCHEMA_ID, SCHEMA_ID, Approval, Contract
 
 #: Repo-relative location of the generated schema. Kept next to api/openapi.yaml
@@ -27,11 +28,13 @@ from gluless.models import APPROVAL_SCHEMA_ID, SCHEMA_ID, Approval, Contract
 #: TypeScript SDKs consume this file, not models.py.
 SCHEMA_RELPATH = "api/contract.schema.json"
 APPROVAL_SCHEMA_RELPATH = "api/approval.schema.json"
+COMPOSITION_SCHEMA_RELPATH = "api/composition.schema.json"
 
 #: Every generated artifact: repo-relative path -> (root model, $id).
 GENERATED: Dict[str, tuple] = {
     SCHEMA_RELPATH: (Contract, SCHEMA_ID),
     APPROVAL_SCHEMA_RELPATH: (Approval, APPROVAL_SCHEMA_ID),
+    COMPOSITION_SCHEMA_RELPATH: (Composition, COMPOSITION_SCHEMA_ID),
 }
 
 
