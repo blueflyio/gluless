@@ -125,7 +125,9 @@ class Surface:
                 how = f"limit={e.limit_id}" if e.limit_id else "default"
                 cost = f" cost={e.cost}" if e.cost is not None else ""
                 out.append(f"  {e.effect:<16} {e.utility:<48} {how}{cost}  [{e.transport}]")
-        out.append("GOALS " + " ; ".join(self.goals) if self.goals else "GOALS none")
+        # Verbatim: whitespace is significant inside quoted literals and between
+        # predicates, so a goal is rendered one per line with newlines escaped.
+        out += [f"GOAL {g.replace(chr(92), chr(92) * 2).replace(chr(10), chr(92) + 'n')}" for g in self.goals] or ["GOALS none"]
         out.append(
             "EVIDENCE_REQUIRED " + ", ".join(self.evidence_required) if self.evidence_required else "EVIDENCE_REQUIRED none"
         )
@@ -179,6 +181,6 @@ def surface(contract: Contract) -> Surface:
         violations=violations,
         entries=entries,
         budgets=budgets,
-        goals=[" ".join(g.expression.split()) for g in contract.goals],
+        goals=[g.expression for g in contract.goals],
         evidence_required=required,
     )

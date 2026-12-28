@@ -112,3 +112,9 @@ def test_cli_surface_on_glu_with_openapi(capsys):
     out = capsys.readouterr().out
     assert code == 0, out
     assert "CONTRACT_VALID=PASS" in out and "Monitoring.services.list" in out
+
+
+def test_goal_whitespace_is_rendered_verbatim():
+    c = _contract(["allow *"]).model_copy(update={"goals": [Goal(id="g", expression='name == "a  b"\nexists foo')]})
+    text = surface(c).lines()
+    assert 'GOAL name == "a  b"\\nexists foo' in text

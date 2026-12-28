@@ -96,7 +96,7 @@ func ComputeSurface(c *Contract) Surface {
 	}
 	goals := make([]string, 0, len(c.Goals))
 	for _, g := range c.Goals {
-		goals = append(goals, strings.Join(strings.Fields(g.Expression), " "))
+		goals = append(goals, g.Expression)
 	}
 	return Surface{Contract: c.ID, ContractRef: c.Ref(), Valid: len(violations) == 0, Violations: violations,
 		Entries: entries, Budgets: budgets, Goals: goals, EvidenceRequired: required}
@@ -188,7 +188,10 @@ func (s Surface) Lines() []string {
 		}
 	}
 	if len(s.Goals) > 0 {
-		out = append(out, "GOALS "+strings.Join(s.Goals, " ; "))
+		// Verbatim, one per line, newlines escaped: whitespace is significant.
+		for _, g := range s.Goals {
+			out = append(out, "GOAL "+strings.ReplaceAll(strings.ReplaceAll(g, `\`, `\\`), "\n", `\n`))
+		}
 	} else {
 		out = append(out, "GOALS none")
 	}
