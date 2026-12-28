@@ -279,3 +279,39 @@ func TestVerify(t *testing.T) {
 		})
 	}
 }
+
+// TestCompose runs conformance/v0.1/compose: a composition 0.2 document resolves
+// to the expected IR 0.1 identity, or fails closed with the expected code.
+func TestCompose(t *testing.T) {
+	for _, path := range cases(t, "compose") {
+		name := strings.TrimSuffix(filepath.Base(path), ".json")
+		t.Run(name, func(t *testing.T) {
+			c := loadCase(t, path)
+			expect := c["expect"].(map[string]any)
+			contract, resolved, err := ResolveCompositionValue(c["document"], "")
+			if want, isReject := expect["error"]; isReject {
+				var re *ResolutionError
+				if err == nil || !errors.As(err, &re) {
+					t.Fatalf("expected %v, got contract %v err %v", want, contract, err)
+				}
+				if re.Code != want {
+					t.Fatalf("code %s, want %s: %s", re.Code, want, re.Msg)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{}
+			for _, r := range expect["resolved"].([]any) {
+				want = append(want, r.(string))
+			}
+			if !reflect.DeepEqual(resolved, want) {
+				t.Fatalf("resolved %v, want %v", resolved, want)
+			}
+			if contract.Ref() != expect["contract_ref"] {
+				t.Fatalf("ref %s, want %s", contract.Ref(), expect["contract_ref"])
+			}
+		})
+	}
+}

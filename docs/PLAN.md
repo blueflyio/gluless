@@ -92,11 +92,19 @@ Owner: refinery. Bead: hq-5sfao.
   same bytes; the Go test pins parity against the Python renderer on every SACT
   accept fixture. A conformance `surface/` family is the rest of #65.
 
+- Composition by Reference: IR 0.2 composition documents reference shared
+  Goals, Limits, Utilities and EvidenceRequirements by content digest
+  (`<kind>://<name>@sha256:<hex>`) and resolve, fail-closed, into a frozen
+  IR 0.1 contract before digesting. `gluless publish` writes a node into a
+  content-addressed store; `gluless resolve` resolves a document. Go
+  `ResolveComposition` resolves identically; conformance `compose/` (8 cases)
+  is passed by both runtimes.
+
 ## Later
 
 - GitLab Goal: waits for a GitLab OpenAPI or MCP Utility surface to import; no shell or `glab` glue.
 - Planner: the interface, a deterministic `goal-directed` planner and an adapter for model planners are in (`gluless.planner`); `first` stays the default. Making `goal-directed` the default needs its own conformance cases and the Go port.
-- IR v0.2: only when a change needs it. The frozen v0.1 schema still names the removed YAML compiler in the Contract description; that text changes with the next IR version.
+- IR v0.2 (runtime schema): only when a change needs it; composition 0.2 lives beside IR 0.1, not instead of it. The frozen v0.1 schema still names the removed YAML compiler in the Contract description; that text changes with the next IR version.
 
 ## Out of scope
 

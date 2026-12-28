@@ -32,6 +32,7 @@ SUITE = Path(__file__).resolve().parents[3] / "conformance" / "v0.1"
 SACT = sorted((SUITE / "sact").glob("*.json"))
 DACT = sorted((SUITE / "dact").glob("*.json"))
 VERIFY = sorted((SUITE / "verify").glob("*.json"))
+COMPOSE = sorted((SUITE / "compose").glob("*.json"))
 
 
 def _load(path: Path) -> Dict[str, Any]:
@@ -195,3 +196,23 @@ def test_verify_case(path):
     report = verify(Contract.model_validate(case["contract"]), case["record"], head=case.get("head"))
     assert report.verified == case["expect"]["verified"], report.lines()
     assert report.failed == case["expect"]["failed"], report.lines()
+
+
+# ------------------------------------------------------------------ COMPOSE
+
+
+@pytest.mark.parametrize("path", COMPOSE, ids=[p.stem for p in COMPOSE])
+def test_compose_case(path):
+    """A composition document resolves to the expected IR 0.1 identity, or fails closed with the expected code."""
+    from gluless import compose, ir
+
+    case = _load(path)
+    expect = case["expect"]
+    if "error" in expect:
+        with pytest.raises(compose.ResolutionError) as info:
+            compose.resolve_document(case["document"])
+        assert info.value.code == expect["error"], str(info.value)
+        return
+    contract, resolved = compose.resolve_document(case["document"])
+    assert resolved == expect["resolved"]
+    assert ir.contract_id_ref(contract) == expect["contract_ref"]

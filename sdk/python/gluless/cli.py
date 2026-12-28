@@ -285,6 +285,16 @@ def _build_parser() -> argparse.ArgumentParser:
     surface_p.add_argument("--contract", required=True, help="Contract IR JSON, or a .glu with --openapi")
     surface_p.add_argument("--openapi", default="", help="Local OpenAPI file, only to bind a .glu contract")
     surface_p.add_argument("--json", action="store_true", help="Emit the report as JSON instead of lines")
+    resolve_p = sub.add_parser("resolve", help="Resolve an IR 0.2 composition document (refs) into an IR 0.1 contract")
+    resolve_p.add_argument("--document", required=True, help="Composition JSON with goal://, limit://, utility:// refs")
+    resolve_p.add_argument("--refs", default="", help="Content-addressed store directory (<hex>.json); definitions in the document win")
+    resolve_p.add_argument("--out", default="", help="Write the resolved IR 0.1 contract JSON here")
+
+    publish_p = sub.add_parser("publish", help="Publish a Goal, Limit, Utility or EvidenceRequirement node into a content-addressed store and print its ref")
+    publish_p.add_argument("--kind", required=True, choices=["goal", "limit", "utility", "evidence_requirement"])
+    publish_p.add_argument("--name", required=True, help="Human name carried in the ref; the digest binds the content")
+    publish_p.add_argument("--node", required=True, help="JSON file holding the node")
+    publish_p.add_argument("--refs", required=True, help="Store directory to write <hex>.json into")
     return parser
 
 
@@ -311,6 +321,42 @@ def surface_report(contract_path: Path, openapi_path: Optional[Path] = None, as_
         for line in report.lines():
             print(line)
     return 0 if report.valid else 1
+
+
+def resolve_document(document_path: Path, store: Optional[Path], out: Optional[Path]) -> int:
+    from gluless import compose
+
+    try:
+        doc = compose.load_composition(document_path.read_text(encoding="utf-8"))
+        contract, resolved = compose.resolve(doc, store)
+    except compose.ResolutionError as e:
+        print(f"RESOLVE=FAIL code={e.code} {e}")
+        return 1
+    except ValueError as e:
+        print(f"RESOLVE=FAIL resolved contract is not valid IR 0.1 ({e.__class__.__name__})")
+        return 1
+    for r in resolved:
+        print(f"RESOLVED {r}")
+    print(f"RESOLVE=PASS refs={len(resolved)}")
+    print(f"CONTRACT_REF={ir.contract_id_ref(contract)}")
+    if out is not None:
+        out.write_text(ir.dump_contract(contract) + "\n", encoding="utf-8")
+        print(f"WROTE {out}")
+    return 0
+
+
+def publish_node(kind: str, name: str, node_path: Path, store: Path) -> int:
+    from gluless import compose
+
+    try:
+        node = compose.KINDS[kind].model_validate_json(node_path.read_text(encoding="utf-8"))
+    except ValueError as e:
+        print(f"PUBLISH=FAIL node is not a valid {kind} ({e.__class__.__name__})")
+        return 1
+    ref, path = compose.publish(kind, name, node, store)
+    print(f"REF={ref}")
+    print(f"WROTE {path}")
+    return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -372,6 +418,20 @@ def main(argv: Optional[List[str]] = None) -> int:
                 return EX_CONFIG
             openapi = Path(args.openapi).expanduser().resolve()
         return surface_report(contract_path, openapi, as_json=bool(args.json))
+    if args.command == "resolve":
+        document_path = Path(args.document).expanduser().resolve()
+        if not document_path.is_file():
+            print(f"document not found: {document_path}", file=sys.stderr)
+            return EX_CONFIG
+        store = Path(args.refs).expanduser().resolve() if args.refs.strip() else None
+        out = Path(args.out).expanduser().resolve() if args.out.strip() else None
+        return resolve_document(document_path, store, out)
+    if args.command == "publish":
+        node_path = Path(args.node).expanduser().resolve()
+        if not node_path.is_file():
+            print(f"node not found: {node_path}", file=sys.stderr)
+            return EX_CONFIG
+        return publish_node(args.kind, args.name, node_path, Path(args.refs).expanduser().resolve())
     return 2
 
 
