@@ -110,6 +110,10 @@ Owner: refinery. Bead: hq-5sfao.
   Contract Decision Record over the two authority surfaces (never over text):
   `WIDENS` changes first, then narrowing, budgets, Goals, evidence.
   `--fail-on-widening` is the CI gate. Go `Diff` renders the same bytes.
+- NSS projection: `gluless render --contract c.json [--out c.glu] [--check]`
+  emits canonical `.glu`; exact inside the grammar's subset (proven by
+  digest on every pack contract), named losses outside it. Text is never
+  read by the runtime, verifier or conformance suite.
 
 ## Later
 

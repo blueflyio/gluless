@@ -2,6 +2,16 @@
 
 Product thesis and plan live in [README.md](../README.md) and [PLAN.md](PLAN.md). This file is the **language / IR** reference only — not a second manifesto.
 
+## Source of truth
+
+The IR (JSON, `api/contract.schema.json`) is the source: it is what is
+digested, signed, executed and verified, and what every CLI command accepts
+directly. A `.glu` file is a projection for people and audit: `gluless render`
+emits canonical text from the IR and proves the round trip by digest
+(`ROUNDTRIP=EXACT`), or names each thing the text cannot carry (bindings,
+ids, descriptions, versions, costs, evidence policy). `gluless parse`-style
+authoring remains available; nothing downstream reads text.
+
 ## What a `.glu` file is
 
 A declarative acceptance contract with four authored parts:
