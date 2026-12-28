@@ -1,0 +1,131 @@
+{
+  "contract": {
+    "evidence_requirements": [
+      {
+        "assertion": "response.status == 200",
+        "id": "e1"
+      },
+      {
+        "assertion": "response.schema valid",
+        "id": "e2"
+      },
+      {
+        "assertion": "service observed",
+        "id": "e3"
+      }
+    ],
+    "goals": [
+      {
+        "expression": "exists service.status and service.restarts <= 3\nall service.instances: healthy == true",
+        "id": "g"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny *",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "allow Svc.service.read",
+        "id": "l1"
+      },
+      {
+        "action_pattern": "allow Svc.service.restart",
+        "id": "l2"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "",
+        "id": "Svc.service.restart",
+        "name": "service.restart",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "POST",
+          "path": "/service/restart",
+          "responses": {
+            "200": {
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "mutation"
+      }
+    ]
+  },
+  "description": "Authority surface rendering of SACT accept-goal-language: byte-identical lines across runtimes.",
+  "expect": {
+    "lines": [
+      "CONTRACT=c",
+      "CONTRACT_REF=c@sha256:5e6591041e57209806f3e7965eace73a398b939a668e2dd20058ca0aa0ebd466",
+      "CONTRACT_VALID=PASS",
+      "SURFACE utilities=2 allow=2 approval=0 deny=0",
+      "AUTONOMOUS_MUTATIONS=1 worst_effect=update",
+      "BUDGET none",
+      "ALLOW (2)",
+      "  read             Svc.service.read                                 limit=l1  [openapi GET /service]",
+      "  update           Svc.service.restart                              limit=l2  [openapi POST /service/restart]",
+      "APPROVAL (0)",
+      "DENY (0)",
+      "GOAL exists service.status and service.restarts <= 3\\nall service.instances: healthy == true",
+      "EVIDENCE_REQUIRED e1, e2, e3"
+    ],
+    "summary": {
+      "allow": 2,
+      "approval_required": 0,
+      "autonomous_mutations": 1,
+      "deny": 0,
+      "utilities": 2,
+      "worst_autonomous_effect": "update"
+    }
+  },
+  "name": "surface-goal-language"
+}

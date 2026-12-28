@@ -33,6 +33,7 @@ SACT = sorted((SUITE / "sact").glob("*.json"))
 DACT = sorted((SUITE / "dact").glob("*.json"))
 VERIFY = sorted((SUITE / "verify").glob("*.json"))
 COMPOSE = sorted((SUITE / "compose").glob("*.json"))
+SURFACE = sorted((SUITE / "surface").glob("*.json"))
 
 
 def _load(path: Path) -> Dict[str, Any]:
@@ -216,3 +217,17 @@ def test_compose_case(path):
     contract, resolved = compose.resolve_document(case["document"])
     assert resolved == expect["resolved"]
     assert ir.contract_id_ref(contract) == expect["contract_ref"]
+# ------------------------------------------------------------------ SURFACE
+
+
+@pytest.mark.parametrize("path", SURFACE, ids=[p.stem for p in SURFACE])
+def test_surface_case(path):
+    """The authority surface renders byte-identically: same lines, same summary counts."""
+    from gluless.surface import surface
+
+    case = _load(path)
+    s = surface(Contract.model_validate(case["contract"]))
+    assert s.lines() == case["expect"]["lines"]
+    summary = s.to_dict()["summary"]
+    for key, want in case["expect"]["summary"].items():
+        assert summary.get(key) == want, key

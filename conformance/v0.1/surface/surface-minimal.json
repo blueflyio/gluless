@@ -1,0 +1,117 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "deny *",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "allow Svc.service.read",
+        "id": "l1"
+      },
+      {
+        "action_pattern": "allow Svc.service.restart",
+        "id": "l2"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "",
+        "id": "Svc.service.restart",
+        "name": "service.restart",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "POST",
+          "path": "/service/restart",
+          "responses": {
+            "200": {
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "mutation"
+      }
+    ]
+  },
+  "description": "Authority surface rendering of SACT accept-minimal: byte-identical lines across runtimes.",
+  "expect": {
+    "lines": [
+      "CONTRACT=c",
+      "CONTRACT_REF=c@sha256:82c02de5045d298d1a5082549ed20dfb23d27733fcc59334fe79fa6acb084427",
+      "CONTRACT_VALID=PASS",
+      "SURFACE utilities=2 allow=2 approval=0 deny=0",
+      "AUTONOMOUS_MUTATIONS=1 worst_effect=update",
+      "BUDGET none",
+      "ALLOW (2)",
+      "  read             Svc.service.read                                 limit=l1  [openapi GET /service]",
+      "  update           Svc.service.restart                              limit=l2  [openapi POST /service/restart]",
+      "APPROVAL (0)",
+      "DENY (0)",
+      "GOAL service.status == up",
+      "EVIDENCE_REQUIRED none"
+    ],
+    "summary": {
+      "allow": 2,
+      "approval_required": 0,
+      "autonomous_mutations": 1,
+      "deny": 0,
+      "utilities": 2,
+      "worst_autonomous_effect": "update"
+    }
+  },
+  "name": "surface-minimal"
+}

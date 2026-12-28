@@ -1,0 +1,114 @@
+{
+  "contract": {
+    "goals": [
+      {
+        "expression": "service.status == up",
+        "id": "service-up"
+      }
+    ],
+    "id": "c",
+    "ir_version": "0.1.0",
+    "limits": [
+      {
+        "action_pattern": "allow Svc.service.read",
+        "id": "l0"
+      },
+      {
+        "action_pattern": "deny Ops.tools.*",
+        "id": "l1"
+      }
+    ],
+    "utilities": [
+      {
+        "description": "",
+        "id": "Svc.service.read",
+        "name": "service.read",
+        "namespace": "Svc",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "read",
+        "transport": {
+          "method": "GET",
+          "path": "/service",
+          "responses": {
+            "200": {
+              "properties": {
+                "service": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "down",
+                        "up"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "service"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "openapi"
+        },
+        "type": "read"
+      },
+      {
+        "description": "Restart the service via an MCP tool.",
+        "id": "Ops.tools.restart_service",
+        "name": "tools.restart_service",
+        "namespace": "Ops",
+        "provenance": {
+          "source_type": "conformance"
+        },
+        "side_effects": "update",
+        "transport": {
+          "method": "tools/call",
+          "path": "restart-service",
+          "request_body": {
+            "type": "object"
+          },
+          "responses": {
+            "default": null
+          },
+          "type": "mcp"
+        },
+        "type": "mutation"
+      }
+    ]
+  },
+  "description": "Authority surface rendering of SACT accept-mcp-utility: byte-identical lines across runtimes.",
+  "expect": {
+    "lines": [
+      "CONTRACT=c",
+      "CONTRACT_REF=c@sha256:24ec52ccc07301b9aee8394a1fad1d33359186672306d3a647e3f3d18ac13ff5",
+      "CONTRACT_VALID=PASS",
+      "SURFACE utilities=2 allow=1 approval=0 deny=1",
+      "AUTONOMOUS_MUTATIONS=0",
+      "BUDGET none",
+      "ALLOW (1)",
+      "  read             Svc.service.read                                 limit=l0  [openapi GET /service]",
+      "APPROVAL (0)",
+      "DENY (1)",
+      "  update           Ops.tools.restart_service                        limit=l1  [mcp restart-service]",
+      "GOAL service.status == up",
+      "EVIDENCE_REQUIRED none"
+    ],
+    "summary": {
+      "allow": 1,
+      "approval_required": 0,
+      "autonomous_mutations": 0,
+      "deny": 1,
+      "utilities": 2,
+      "worst_autonomous_effect": null
+    }
+  },
+  "name": "surface-mcp-utility"
+}

@@ -315,3 +315,25 @@ func TestCompose(t *testing.T) {
 		})
 	}
 }
+
+// TestSurfaceFamily runs conformance/v0.1/surface: the authority surface of a
+// contract renders byte-identically to the reference.
+func TestSurfaceFamily(t *testing.T) {
+	for _, path := range cases(t, "surface") {
+		name := strings.TrimSuffix(filepath.Base(path), ".json")
+		t.Run(name, func(t *testing.T) {
+			c := loadCase(t, path)
+			contract, violations := ContractFromValue(c["contract"])
+			if violations != nil {
+				t.Fatalf("case contract does not decode: %v", violations)
+			}
+			want := []string{}
+			for _, l := range c["expect"].(map[string]any)["lines"].([]any) {
+				want = append(want, l.(string))
+			}
+			if got := ComputeSurface(contract).Lines(); !reflect.DeepEqual(got, want) {
+				t.Fatalf("surface differs\n--- go ---\n%s\n--- expected ---\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+		})
+	}
+}
