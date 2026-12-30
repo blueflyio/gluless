@@ -120,7 +120,7 @@ Owner: refinery. Bead: hq-5sfao.
 
 ## Later
 
-- GitLab Goal: waits for a GitLab OpenAPI or MCP Utility surface to import; no shell or `glab` glue.
+- GitLab Goal: waits for a GitLab OpenAPI or MCP Utility surface to import; no shell or `glab` glue. Likely owner of that surface (investigate before assigning): `api-schema-registry` or `api_normalization`, not GluLess; `gitlab_components` is CI, not the surface.
 - Planner: the interface, a deterministic `goal-directed` planner and an adapter for model planners are in (`gluless.planner`); `first` stays the default. Making `goal-directed` the default needs its own conformance cases and the Go port.
 - IR v0.2 (runtime schema): only when a change needs it; composition 0.2 lives beside IR 0.1, not instead of it. The frozen v0.1 schema still names the removed YAML compiler in the Contract description; that text changes with the next IR version.
 
